@@ -1,3 +1,23 @@
-# Godot 4+ specific ignores
+# Node / dev
+node_modules/
+*.log
+
+# Godot leftovers (если папка останется локально)
 .godot/
 /android/
+
+# Генерируемые превью и локальные скриншоты
+city_preview*.png
+shot_*.png
+crop_*.png
+u_*.png
+z_*.png
+s_*.png
+atlas_*.png
+
+# Локальный бэкап старой раскладки города
+data/city_layout.old.json
+
+# ОС
+.DS_Store
+Thumbs.db

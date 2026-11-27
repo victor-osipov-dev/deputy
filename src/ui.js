@@ -1,0 +1,1174 @@
+// UI — порт scripts/world/world_ui.gd (Godot CanvasLayer) на DOM-оверлей.
+// HUD, подсказки, телефон, диалоги, ночь, выборы, меню, тосты.
+
+import { SIDEWALK } from "./city_plan.js";
+
+export class UI {
+  constructor(game, world) {
+    this.game = game;
+    this.world = world; // может быть null до сборки мира
+    this.dlgNpc = "";
+    this.dlgData = {};
+    this.phoneTab = "map";
+    this.notesFilter = "all";
+    this.notesTopic = "all";
+    this.promisesView = "active";
+    this.mapSelected = "";
+    this.modals = {}; // name -> {dim, panel, body, ...}
+
+    game.onState.push(() => this.refreshHud());
+    game.onGameEnded.push(() => this.showElection());
+  }
+
+  $id(id) { return document.getElementById(id); }
+
+  init() {
+    this.$id("btn-phone").addEventListener("click", () => this.togglePhone());
+    this.$id("btn-menu").addEventListener("click", () => this.toggleMenu());
+    const prompt = this.$id("prompt");
+    prompt.addEventListener("click", () => {
+      const t = this.world?.target;
+      if (t) this.world.doInteract(t);
+    });
+    this.refreshHud();
+    this.buildDialog();
+    this.buildPhone();
+    this.buildNight();
+    this.buildElection();
+    this.buildMenu();
+  }
+
+  blocksWorld() {
+    return Object.values(this.modals).some((m) => m.dim.style.display !== "none");
+  }
+
+  // ---------- база (modal_shell) ----------
+
+  modal(name, width, buildContent) {
+    const dim = document.createElement("div");
+    dim.className = "dim";
+    dim.style.display = "none";
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    panel.style.width = `${Math.min(width, window.innerWidth * 0.94)}px`;
+    dim.appendChild(panel);
+    this.$id("modal-root").appendChild(dim);
+    const m = { dim, panel, box: panel, body: null };
+    this.modals[name] = m;
+    buildContent(m);
+    return m;
+  }
+
+  label(parent, text, size = 18, cls = "") {
+    const d = document.createElement("div");
+    d.textContent = text;
+    d.style.fontSize = `${size}px`;
+    d.style.textShadow = "2px 2px 0 rgba(0,0,0,.9)";
+    if (cls) d.className = cls;
+    parent.appendChild(d);
+    return d;
+  }
+
+  button(parent, text, onclick, cls = "btn") {
+    const b = document.createElement("button");
+    b.className = cls;
+    b.textContent = text;
+    if (onclick) b.addEventListener("click", onclick);
+    parent.appendChild(b);
+    return b;
+  }
+
+  body(m, fontSize = 18) {
+    const body = document.createElement("div");
+    body.className = "body";
+    body.style.fontSize = `${fontSize}px`;
+    m.box.appendChild(body);
+    m.body = body;
+    return body;
+  }
+
+  // ---------- HUD ----------
+
+  refreshHud() {
+    this.$id("hud-day").textContent = `День ${this.game.day}/7 • ${this.game.timeStr()}`;
+    this.$id("hud-money").textContent = `€${this.game.money} • 📄${this.game.leaflets}`;
+    this.refreshObjective();
+  }
+
+  refreshObjective() {
+    const o = this.game.currentObjective();
+    const el = this.$id("hud-obj");
+    const wrap = this.$id("hud-obj-wrap");
+    const hint = this.$id("hud-obj-hint");
+    el.textContent = `➤ ${o.title ?? ""}`;
+    el.title = o.hint ?? "";
+    if (hint) {
+      hint.textContent = o.hint ?? "";
+      hint.classList.toggle("hidden", !o.hint);
+    }
+    if (wrap) {
+      wrap.classList.toggle("obj-focus", !this.game.tut.done && !this.game.tut.skipped);
+      if (this.lastObjId !== o.id) {
+        this.lastObjId = o.id;
+        wrap.classList.remove("obj-pop");
+        void wrap.offsetWidth; // перезапуск анимации
+        wrap.classList.add("obj-pop");
+      }
+    }
+    const m = this.game.objectiveMarker?.();
+    const phone = this.$id("btn-phone");
+    if (phone) phone.classList.toggle("btn-focus", m?.ui === "phone");
+  }
+
+  // ---------- тосты ----------
+
+  toast(text) {
+    const box = this.$id("toasts");
+    while (box.children.length >= 3) box.firstChild.remove();
+    const d = document.createElement("div");
+    d.className = "toast";
+    d.textContent = text;
+    box.appendChild(d);
+    setTimeout(() => d.remove(), 4300);
+  }
+
+  drainUnlocksToasts() {
+    for (const t of this.game.drainUnlocks()) this.toast(t);
+    this.refreshObjective();
+  }
+
+  // ---------- подсказка ----------
+
+  setPrompt(text) {
+    const p = this.$id("prompt");
+    if (!text) {
+      p.classList.add("hidden");
+      return;
+    }
+    p.textContent = `E — ${text}`;
+    p.classList.remove("hidden");
+  }
+
+  // ---------- диалог ----------
+
+  buildDialog() {
+    this.modal("dialog", 640, (m) => {
+      m.title = this.label(m.box, "Диалог", 22);
+      m.remind = this.label(m.box, "", 17, "lbl-amber");
+      m.bodyEl = this.body(m, 19);
+      m.opts = document.createElement("div");
+      m.opts.className = "buttons";
+      m.box.appendChild(m.opts);
+      this.button(m.box, "Уйти", () => { m.dim.style.display = "none"; });
+    });
+  }
+
+  openDialog(npcId) {
+    const n = this.game.npcById(npcId);
+    if (!n.id) return;
+    const dlg = this.game.dialogueById(String(n.dialogue ?? ""));
+    if (!dlg.id && !dlg.npc_text) {
+      this.toast("Не о чем говорить.");
+      return;
+    }
+    this.dlgNpc = npcId;
+    this.dlgData = dlg;
+    const m = this.modals.dialog;
+    m.title.textContent = `${n.emoji ?? ""} ${n.name ?? ""} — ${n.profession ?? ""}`;
+    const rem = this.game.reminderFor(npcId);
+    if (!rem || !rem.title) {
+      m.remind.style.display = "none";
+    } else {
+      m.remind.style.display = "";
+      m.remind.textContent = `«Вы же обещали: ${rem.title}. Когда сделаете?»`;
+    }
+    m.bodyEl.textContent = `${dlg.npc_text ?? ""}\n(~${dlg.time_cost ?? 20} мин)`;
+    for (const nt of this.game.noteDialogueShown(dlg)) this.toast(nt);
+    this.drainUnlocksToasts();
+    this.fillOptions();
+    m.dim.style.display = "";
+  }
+
+  fillOptions() {
+    const m = this.modals.dialog;
+    m.opts.innerHTML = "";
+    for (const opt of this.dlgData.options ?? []) {
+      const lock = this.game.relGate(opt, this.dlgNpc);
+      let text = String(opt.text ?? "...");
+      const b = document.createElement("button");
+      b.className = "btn";
+      if (lock !== "") {
+        b.textContent = `🔒 ${text} (${lock})`;
+        b.disabled = true;
+      } else {
+        b.textContent = text;
+        b.addEventListener("click", () => this.onDlgChoice(opt));
+      }
+      m.opts.appendChild(b);
+    }
+    if (this.canHand()) {
+      this.button(m.opts, "📨 Вручить листовку лично", () => this.onHand());
+    }
+  }
+
+  canHand() {
+    return this.game.isUnlocked("campaigning") && this.game.leaflets >= 50
+      && this.game.activePromises().length > 0 && this.game.minutesLeft() >= 60;
+  }
+
+  onHand() {
+    const m = this.modals.dialog;
+    m.dim.style.display = "none";
+    this.world._afterAction(this.game.distribute("hand"));
+    this.drainUnlocksToasts();
+    this.toast("📨 Листовка вручена лично.");
+  }
+
+  onDlgChoice(opt) {
+    const m = this.modals.dialog;
+    const res = this.game.applyDialogue(this.dlgNpc, this.dlgData, opt);
+    m.opts.innerHTML = "";
+    m.bodyEl.textContent = res;
+    this.drainUnlocksToasts();
+    this.refreshObjective();
+    this.world._afterAction("");
+  }
+
+  // ---------- телефон ----------
+
+  el(tag, cls = "", text) {
+    const d = document.createElement(tag);
+    if (cls) d.className = cls;
+    if (text !== undefined && text !== null) d.textContent = String(text);
+    return d;
+  }
+
+  chip(parent, text, cls = "", title = "") {
+    const d = this.el("span", `ph-chip${cls ? ` ${cls}` : ""}`, text);
+    if (title) d.title = title;
+    parent.appendChild(d);
+    return d;
+  }
+
+  chipButton(parent, text, active, onclick, title = "") {
+    const d = this.el("button", `ph-chip ph-chip-btn${active ? " is-active" : ""}`, text);
+    d.type = "button";
+    d.setAttribute("aria-pressed", active ? "true" : "false");
+    if (title) d.title = title;
+    d.addEventListener("click", onclick);
+    parent.appendChild(d);
+    return d;
+  }
+
+  section(parent, title, right = "") {
+    const row = this.el("div", "ph-section-title");
+    row.appendChild(this.el("span", "", title));
+    if (right) row.appendChild(this.el("span", "ph-muted", right));
+    parent.appendChild(row);
+    return row;
+  }
+
+  supportCls(v) {
+    return v < 30 ? "low" : v < 50 ? "mid" : v < 70 ? "ok" : "high";
+  }
+
+  avgSupport() {
+    const v = [...this.game.support.values()];
+    if (!v.length) return 0;
+    return Math.round(v.reduce((a, b) => a + b, 0) / v.length);
+  }
+
+  groupMeta(key) {
+    const map = {
+      parents: ["Родители", "👨‍👩‍👧"], teachers: ["Учителя", "👩‍🏫"], pupils: ["Ученики", "🎒"],
+      drivers: ["Водители", "🚌"], residents: ["Жители", "🏠"], residents_outskirts: ["Окраина", "🏘"],
+      families: ["Семьи", "👪"], children: ["Дети", "🧒"], pensioners: ["Пенсионеры", "🧓"],
+      doctors: ["Врачи", "🩺"],
+    };
+    const [name, icon] = map[key] ?? [this.game.GROUP_NAMES.get(key) ?? key, "•"];
+    return { key, name, icon };
+  }
+
+  topicMeta(tid) {
+    const id = String(tid);
+    const t = (this.game.D.topics?.topics ?? []).find((x) => String(x.id) === id) ?? {};
+    return {
+      id, name: String(t.name ?? id), icon: String(t.icon ?? "•"),
+      desc: String(t.desc ?? ""), decisive: Number(t.decisive_day ?? 4),
+    };
+  }
+
+  meter(parent, label, value, opts = {}) {
+    const row = this.el("div", "ph-meter-row");
+    const lab = this.el("div", "ph-meter-label");
+    if (opts.icon) lab.appendChild(this.el("span", "ph-meter-icon", opts.icon));
+    lab.appendChild(this.el("span", "", label));
+    const track = this.el("div", "ph-meter");
+    const fill = this.el("div", `ph-meter-fill ${this.supportCls(value)}`);
+    fill.style.width = `${Math.max(0, Math.min(100, Number(value) || 0))}%`;
+    track.appendChild(fill);
+    const val = this.el("div", "ph-meter-val", opts.text ?? `${Math.round(Number(value) || 0)}%`);
+    row.append(lab, track, val);
+    parent.appendChild(row);
+    return row;
+  }
+
+  daysWord(n) {
+    if (n < 0) return "просрочено";
+    if (n === 0) return "сегодня";
+    if (n === 1) return "1 день";
+    if (n < 5) return `${n} дня`;
+    return `${n} дней`;
+  }
+
+  buildPhone() {
+    this.modal("phone", 780, (m) => {
+      const head = this.el("div", "ph-head");
+      m.title = this.label(head, "📱 Телефон депутата", 22);
+      m.status = this.el("div", "ph-status");
+      head.appendChild(m.status);
+      m.box.appendChild(head);
+
+      m.tabs = this.el("div", "ph-tabs");
+      m.box.appendChild(m.tabs);
+
+      m.bodyEl = this.body(m, 17);
+      m.bodyEl.classList.add("ph-body");
+      m.opts = m.bodyEl;
+
+      const foot = this.el("div", "ph-foot");
+      this.button(foot, "Закрыть", () => { m.dim.style.display = "none"; });
+      m.box.appendChild(foot);
+    });
+  }
+
+  togglePhone() {
+    const m = this.modals.phone;
+    if (m.dim.style.display !== "none") {
+      m.dim.style.display = "none";
+      return;
+    }
+    this.drawPhone(true);
+    m.dim.style.display = "";
+  }
+
+  phoneTabs() {
+    const g = this.game;
+    return [
+      { id: "map", label: "🗺 Карта", locked: false },
+      { id: "notes", label: "📓 Блокнот", locked: !g.isUnlocked("notebook"), badge: g.isUnlocked("notebook") ? g.infoCollected.length : 0 },
+      { id: "promises", label: "📝 Обещания", locked: !g.isUnlocked("promises"), badge: g.isUnlocked("promises") ? g.activePromises().length : 0 },
+      { id: "summary", label: "📊 Сводка", locked: false },
+      { id: "paper", label: "📰 Газета", locked: !g.isUnlocked("newspaper"), dot: g.isUnlocked("newspaper") && g.paperUnread() },
+    ];
+  }
+
+  drawPhone(resetScroll = true) {
+    const m = this.modals.phone;
+    const tabs = this.phoneTabs();
+    const valid = tabs.some((t) => t.id === this.phoneTab && !t.locked);
+    if (!valid) this.phoneTab = "map";
+    const scroll = m.bodyEl.scrollTop;
+
+    m.status.innerHTML = "";
+    m.tabs.innerHTML = "";
+    m.bodyEl.innerHTML = "";
+
+    this.phoneStatus(m.status);
+    for (const t of tabs) {
+      const b = this.button(m.tabs, t.label, () => this.onPhoneTab(t.id), "ph-tab");
+      b.disabled = !!t.locked;
+      b.classList.toggle("is-active", t.id === this.phoneTab);
+      b.setAttribute("aria-pressed", t.id === this.phoneTab ? "true" : "false");
+      if (t.locked) b.title = "Откроется по ходу игры";
+      if (t.badge && t.badge > 0) b.appendChild(this.el("span", "ph-count", t.badge));
+      if (t.dot) b.appendChild(this.el("span", "ph-dot"));
+    }
+
+    if (this.phoneTab === "map") this.phoneMap();
+    else if (this.phoneTab === "notes") this.phoneNotes();
+    else if (this.phoneTab === "promises") this.phonePromises();
+    else if (this.phoneTab === "summary") this.phoneSummary();
+    else if (this.phoneTab === "paper") this.phonePaper();
+
+    m.bodyEl.scrollTop = resetScroll ? 0 : scroll;
+  }
+
+  onPhoneTab(t) {
+    this.phoneTab = t;
+    this.drawPhone(true);
+  }
+
+  phoneStatus(parent) {
+    const g = this.game;
+    const avg = this.avgSupport();
+    this.chip(parent, `День ${g.day}/7`, "gold", "До выборов осталось дней: " + Math.max(0, 7 - g.day));
+    this.chip(parent, g.timeStr());
+    this.chip(parent, `€${g.money}`, "", "Деньги");
+    this.chip(parent, `📄 ${g.leaflets}`, "", "Листовки");
+    this.chip(parent, `⭐ ${avg}%`, this.supportCls(avg), "Средняя поддержка групп");
+    const left = Math.max(0, 7 - g.day);
+    this.chip(parent, left ? `🗳 ${left} дн.` : "🗳 выборы", left <= 1 ? "bad" : "warn");
+    const track = this.el("div", "ph-daytrack");
+    for (let d = 1; d <= 7; d += 1) {
+      const seg = this.el("span", "ph-dayseg" + (d < g.day ? " past" : d === g.day ? " now" : ""));
+      seg.title = d === 7 ? "День выборов" : `День ${d}`;
+      track.appendChild(seg);
+    }
+    parent.appendChild(track);
+  }
+
+  phoneMap() {
+    const b = this.modals.phone.bodyEl;
+    const g = this.game;
+    const L = this.world?.layout ?? g.D.city_layout ?? g.D.city ?? {};
+    const grid = this.el("div", "ph-mapgrid");
+    const mapCol = this.el("div", "ph-mapcol");
+    mapCol.appendChild(this.buildMiniMap(L));
+    const legend = this.el("div", "ph-legend");
+    this.legend(legend, "#3fbf8f", "парк");
+    this.legend(legend, "#9aa0b0", "тротуар");
+    this.legend(legend, "#3a3f52", "дорога");
+    this.legend(legend, "#b89a6a", "площадь");
+    this.legend(legend, "#c9c0a2", "здание");
+    mapCol.appendChild(legend);
+    if (g.currentLocation === "city") this.chip(mapCol, "📍 Ты на улицах", "gold");
+    const bus = this.el("div", "ph-muted");
+    bus.textContent = "🚌 Автобус: Центр ↔ Район · 8 мин · 5€";
+    mapCol.appendChild(bus);
+    grid.appendChild(mapCol);
+
+    const list = this.el("div", "ph-listcol");
+    for (const l of g.D.locations?.locations ?? []) {
+      const id = String(l.id);
+      const npcs = this.npcsAt(id);
+      const current = g.currentLocation === id;
+      const card = this.el("div", "ph-card ph-loc" + (current ? " current" : "") + (this.mapSelected === id ? " sel" : ""));
+      card.dataset.loc = id;
+      const head = this.el("div", "ph-card-head");
+      head.appendChild(this.el("span", "ph-loc-icon", l.icon ?? "📍"));
+      head.appendChild(this.el("b", "", l.name ?? id));
+      if (g.visited.includes(id)) this.chip(head, "✓ был", "ok");
+      if (current) this.chip(head, "📍 ты здесь", "gold");
+      card.appendChild(head);
+      card.appendChild(this.el("div", "ph-desc", l.desc ?? ""));
+      if (npcs.length) {
+        const row = this.el("div", "ph-chips");
+        for (const n of npcs) this.npcChip(row, n);
+        card.appendChild(row);
+      } else {
+        card.appendChild(this.el("div", "ph-muted", "Сейчас никого."));
+      }
+      card.addEventListener("click", () => this.selectMapLoc(id));
+      list.appendChild(card);
+    }
+
+    const street = this.npcsAt("city");
+    if (street.length) {
+      const card = this.el("div", "ph-card ph-loc" + (this.mapSelected === "city" ? " sel" : ""));
+      card.dataset.loc = "city";
+      const head = this.el("div", "ph-card-head");
+      head.appendChild(this.el("span", "ph-loc-icon", "🌆"));
+      head.appendChild(this.el("b", "", "Улицы центра"));
+      if (g.currentLocation === "city") this.chip(head, "📍 ты здесь", "gold");
+      card.appendChild(head);
+      card.appendChild(this.el("div", "ph-desc", "Прохожие, остановки и переходы. Здесь можно встретить тех, кто сейчас не в здании."));
+      const row = this.el("div", "ph-chips");
+      for (const n of street) this.npcChip(row, n);
+      card.appendChild(row);
+      card.addEventListener("click", () => this.selectMapLoc("city"));
+      list.appendChild(card);
+    }
+    grid.appendChild(list);
+    b.appendChild(grid);
+  }
+
+  legend(parent, color, text) {
+    const s = this.el("span", "ph-leg");
+    const i = this.el("i");
+    i.style.background = color;
+    s.append(i, this.el("span", "", text));
+    parent.appendChild(s);
+  }
+
+  selectMapLoc(id) {
+    this.mapSelected = this.mapSelected === id ? "" : id;
+    this.drawPhone(false);
+    const card = this.modals.phone.bodyEl.querySelector(`[data-loc="${id}"]`);
+    card?.scrollIntoView({ block: "nearest" });
+  }
+
+  npcsAt(loc) {
+    const out = [];
+    for (const n of this.game.D.npcs?.npcs ?? []) {
+      const where = this.game.npcWhere(String(n.id));
+      if (String(where.loc ?? "") === String(loc)) out.push(n);
+    }
+    return out;
+  }
+
+  npcChip(parent, n) {
+    const rel = Number(this.game.rel.get(String(n.id)) ?? 0);
+    const gives = (n.promises ?? []).length > 0;
+    const text = `${n.emoji ?? "👤"} ${n.name ?? "?"}${rel > 0 ? ` · 🤝${rel}` : ""}${gives ? " · 📝" : ""}`;
+    const where = this.game.npcWhere(String(n.id));
+    const place = where.loc ? "сейчас здесь" : "обычно: " + this.game.locationName(String(n.location ?? ""));
+    return this.chip(parent, text, "person", `${n.profession ?? ""} · ${place}`);
+  }
+
+  buildMiniMap(L) {
+    const NS = "http://www.w3.org/2000/svg";
+    const W = (L.size ?? [3200, 2240])[0];
+    const H = (L.size ?? [3200, 2240])[1];
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.setAttribute("class", "ph-map");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Мини-карта города");
+    const rect = (x, y, w, h, cls) => {
+      const r = document.createElementNS(NS, "rect");
+      r.setAttribute("x", x); r.setAttribute("y", y);
+      r.setAttribute("width", w); r.setAttribute("height", h);
+      r.setAttribute("class", cls);
+      svg.appendChild(r);
+    };
+    rect(0, 0, W, H, "map-base");
+    const pk = L.park ?? [0, 0, 0, 0];
+    rect(pk[0], pk[1], pk[2], pk[3], "map-green");
+    for (const l of L.lawns ?? []) rect(l[0], l[1], l[2], l[3], "map-green");
+    for (const p of L.paths ?? []) rect(p[0], p[1], p[2], p[3], "map-path");
+    const pl = L.plaza ?? [0, 0, 0, 0];
+    rect(pl[0], pl[1], pl[2], pl[3], "map-plaza");
+    for (const r of L.roads ?? []) rect(r[0] - SIDEWALK, r[1] - SIDEWALK, r[2] + SIDEWALK * 2, r[3] + SIDEWALK * 2, "map-sidewalk");
+    for (const r of L.roads ?? []) rect(r[0], r[1], r[2], r[3], "map-road");
+    for (const h of L.houses ?? []) rect(h[0], h[1], h[2], h[3], "map-house");
+    for (const b of L.buildings ?? []) rect(b.x, b.y, b.w, b.h, "map-building");
+
+    const cityMeta = new Map((this.game.D.city?.buildings ?? []).map((b) => [String(b.id), b]));
+    const markers = [];
+    for (const b of L.buildings ?? []) {
+      const meta = cityMeta.get(String(b.id)) ?? {};
+      markers.push({ id: String(b.id), x: b.x + b.w / 2, y: b.y + b.h / 2, icon: meta.icon ?? "🏢", name: meta.name ?? String(b.id) });
+    }
+    const dd = L.district ?? [1664, 1504, 1536, 688];
+    markers.push({ id: "district", x: dd[0] + dd[2] / 2, y: dd[1] + dd[3] / 2, icon: "🏠", name: "Жилой район" });
+    markers.push({ id: "park", x: pk[0] + pk[2] / 2, y: pk[1] + pk[3] / 2, icon: "🌳", name: "Парк" });
+    markers.push({ id: "plaza", x: pl[0] + pl[2] / 2, y: pl[1] + pl[3] / 2, icon: "⛲", name: "Площадь" });
+
+    const current = String(this.game.currentLocation ?? "");
+    for (const mk of markers) {
+      const group = document.createElementNS(NS, "g");
+      group.setAttribute("class", "map-marker" + (this.mapSelected === mk.id ? " sel" : "") + (current === mk.id ? " current" : ""));
+      group.setAttribute("tabindex", "0");
+      group.setAttribute("role", "button");
+      group.setAttribute("aria-label", mk.name);
+      const c = document.createElementNS(NS, "circle");
+      c.setAttribute("cx", mk.x); c.setAttribute("cy", mk.y); c.setAttribute("r", 120);
+      const t = document.createElementNS(NS, "text");
+      t.setAttribute("x", mk.x); t.setAttribute("y", mk.y);
+      t.setAttribute("text-anchor", "middle"); t.setAttribute("font-size", 140);
+      t.textContent = mk.icon;
+      const title = document.createElementNS(NS, "title");
+      title.textContent = mk.name;
+      group.append(c, t, title);
+      const pick = () => this.selectMapLoc(mk.id);
+      group.addEventListener("click", pick);
+      group.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
+      });
+      svg.appendChild(group);
+    }
+
+    if (this.world?.mode === "city" && ["city", "district"].includes(current)) {
+      const px = Math.max(0, Math.min(W, this.world.player?.x ?? W / 2));
+      const py = Math.max(0, Math.min(H, this.world.player?.y ?? H / 2));
+      const ring = document.createElementNS(NS, "circle");
+      ring.setAttribute("cx", px); ring.setAttribute("cy", py); ring.setAttribute("r", 120);
+      ring.setAttribute("class", "map-player-ring");
+      const dot = document.createElementNS(NS, "circle");
+      dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.setAttribute("r", 46);
+      dot.setAttribute("class", "map-player");
+      const title = document.createElementNS(NS, "title");
+      title.textContent = "Ты здесь";
+      const group = document.createElementNS(NS, "g");
+      group.append(ring, dot, title);
+      svg.appendChild(group);
+    }
+    return svg;
+  }
+
+  phoneNotes() {
+    const b = this.modals.phone.bodyEl;
+    const g = this.game;
+    const topics = g.notebookTopics();
+    const counts = { all: 0, rumor: 0, confirmed: 0 };
+    for (const t of topics) for (const it of t.items) { counts.all += 1; counts[it.state] = (counts[it.state] ?? 0) + 1; }
+
+    const seg = this.el("div", "ph-seg");
+    for (const [id, text] of [["all", `Все (${counts.all})`], ["rumor", `Слухи (${counts.rumor})`], ["confirmed", `Подтверждено (${counts.confirmed})`]]) {
+      const btn = this.el("button", "ph-seg-btn" + (this.notesFilter === id ? " is-active" : ""), text);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", this.notesFilter === id ? "true" : "false");
+      btn.addEventListener("click", () => { this.notesFilter = id; this.drawPhone(false); });
+      seg.appendChild(btn);
+    }
+    b.appendChild(seg);
+
+    const topicsBar = this.el("div", "ph-chips");
+    this.chipButton(topicsBar, "Все темы", this.notesTopic === "all", () => { this.notesTopic = "all"; this.drawPhone(false); });
+    for (const t of topics) {
+      const n = t.items.filter((it) => this.notesFilter === "all" || it.state === this.notesFilter).length;
+      this.chipButton(topicsBar, `${t.icon} ${t.name}${n ? ` · ${n}` : ""}`, this.notesTopic === t.id, () => { this.notesTopic = t.id; this.drawPhone(false); }, t.desc);
+    }
+    b.appendChild(topicsBar);
+
+    const legend = this.el("div", "ph-legend");
+    this.legend(legend, "#62b56a", "подтверждено");
+    this.legend(legend, "#e0a23a", "слух — проверь");
+    this.legend(legend, "#8a8aa0", "неизвестно");
+    b.appendChild(legend);
+
+    let shown = 0;
+    for (const t of topics) {
+      if (this.notesTopic !== "all" && this.notesTopic !== t.id) continue;
+      const items = t.items.filter((it) => this.notesFilter === "all" || it.state === this.notesFilter);
+      if (this.notesFilter !== "all" && items.length === 0) continue;
+      shown += 1;
+      const card = this.el("div", "ph-card");
+      const head = this.el("div", "ph-card-head");
+      head.appendChild(this.el("span", "ph-loc-icon", t.icon));
+      head.appendChild(this.el("b", "", t.name));
+      if (t.predicted) this.chip(head, "🔮 прогноз", "gold", "Подтверждено раньше решающего дня — тема станет важной.");
+      if (g.isUnlocked("agenda_view")) this.chip(head, `📊 ${t.stage}`, this.supportCls(t.agenda), "Повестка: " + t.stage);
+      head.appendChild(this.el("span", "ph-muted", `решающий день ${t.decisive}`));
+      card.appendChild(head);
+      if (t.desc) card.appendChild(this.el("div", "ph-desc", t.desc));
+      if (g.isUnlocked("agenda_view")) this.meter(card, "Повестка", t.agenda, { text: `${Math.round(t.agenda)}%` });
+      if (items.length === 0) {
+        card.appendChild(this.el("div", "ph-muted", this.notesFilter === "all" ? "Пока пусто — нужно проверить." : "Нет записей с таким статусом."));
+      }
+      for (const it of items) {
+        const note = this.el("div", `ph-note ${it.state}`);
+        const top = this.el("div", "ph-note-top");
+        this.chip(top, it.state === "confirmed" ? "✓ Подтверждено" : "? Слух", it.state === "confirmed" ? "ok" : "warn");
+        top.appendChild(this.el("span", "ph-muted", `${it.sourceEmoji} ${it.sourceName} · ${it.sourceWord}${it.day ? ` · день ${it.day}` : ""}`));
+        note.appendChild(top);
+        note.appendChild(this.el("div", "ph-note-text", it.text));
+        if (it.hint) {
+          const hint = this.el("div", "ph-hint");
+          hint.textContent = "🔮 " + it.hint;
+          note.appendChild(hint);
+        }
+        card.appendChild(note);
+      }
+      b.appendChild(card);
+    }
+    if (shown === 0) {
+      const empty = this.el("div", "ph-empty");
+      empty.textContent = "Под этот фильтр ничего не подходит.";
+      const reset = this.el("button", "ph-seg-btn", "Сбросить фильтры");
+      reset.type = "button";
+      reset.addEventListener("click", () => { this.notesFilter = "all"; this.notesTopic = "all"; this.drawPhone(false); });
+      empty.appendChild(reset);
+      b.appendChild(empty);
+    }
+
+    const met = g.talkedTo.map((id) => g.npcById(String(id))).filter((n) => n.id);
+    if (met.length) {
+      this.section(b, "🤝 Знакомые", "доверие растёт в разговорах");
+      const row = this.el("div", "ph-chips");
+      for (const n of met) {
+        const rel = Number(g.rel.get(String(n.id)) ?? 0);
+        const where = g.npcWhere(String(n.id));
+        const place = where.loc ? (["city", "district"].includes(where.loc) ? "на улицах" : g.locationName(where.loc)) : "не на месте";
+        this.chip(row, `${n.emoji ?? "👤"} ${n.name ?? "?"} · 🤝${rel}`, rel > 0 ? "ok" : "", `${n.profession ?? ""} · доверие ${rel} · ${place}`);
+      }
+      b.appendChild(row);
+    }
+  }
+
+  availablePromises() {
+    const out = [];
+    for (const tid of this.game.unlockedPromises) {
+      const t = this.game.templateById(String(tid));
+      if (!t.title) continue;
+      const dup = this.game.promises.some((p) => p.template === tid && ["promised", "progress", "completed"].includes(p.status));
+      if (dup) continue;
+      out.push(t);
+    }
+    return out;
+  }
+
+  giversFor(tid) {
+    const out = [];
+    for (const n of this.game.D.npcs?.npcs ?? []) {
+      if (!(n.promises ?? []).includes(tid)) continue;
+      const where = this.game.npcWhere(String(n.id));
+      const onStreets = ["city", "district"].includes(String(where.loc ?? ""));
+      out.push({
+        npc: n,
+        available: !!where.loc,
+        place: where.loc ? (onStreets ? "на улицах" : this.game.locationName(String(where.loc))) : "обычно: " + this.game.locationName(String(n.location ?? "")),
+      });
+    }
+    return out;
+  }
+
+  phonePromises() {
+    const b = this.modals.phone.bodyEl;
+    const g = this.game;
+    const act = g.activePromises().slice().sort((a, c) => a.deadline - c.deadline);
+    const avail = this.availablePromises();
+
+    if (g.isUnlocked("budget")) this.chip(b, `💰 Бюджет: €${g.money}`, "", "Крупные траты — через совет");
+
+    const seg = this.el("div", "ph-seg");
+    for (const [id, text] of [["active", `Активные (${act.length})`], ["available", `Можно взять (${avail.length})`]]) {
+      const btn = this.el("button", "ph-seg-btn" + (this.promisesView === id ? " is-active" : ""), text);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", this.promisesView === id ? "true" : "false");
+      btn.addEventListener("click", () => { this.promisesView = id; this.drawPhone(false); });
+      seg.appendChild(btn);
+    }
+    b.appendChild(seg);
+
+    if (this.promisesView === "active") {
+      if (act.length === 0) {
+        b.appendChild(this.el("div", "ph-empty", "Активных обещаний нет. Дай обещание в разговоре — оно появится здесь с дедлайном и ценой."));
+      }
+      for (const p of act) {
+        const meta = this.topicMeta(p.topic);
+        const card = this.el("div", "ph-card");
+        const head = this.el("div", "ph-card-head");
+        head.appendChild(this.el("span", "ph-loc-icon", meta.icon));
+        head.appendChild(this.el("b", "", p.title ?? "Обещание"));
+        this.chip(head, `${meta.icon} ${meta.name}`, "", "Тема");
+        const left = p.deadline - g.day;
+        this.chip(head, `⏳ ${this.daysWord(left)}`, left <= 1 ? "bad" : left <= 3 ? "warn" : "");
+        if (p.needs_kol) this.chip(head, "⚠ Кольцов", g.flags.kol_support ? "ok" : "warn", g.flags.kol_support ? "Поддержка есть" : "Нужна поддержка Кольцова");
+        card.appendChild(head);
+
+        const cost = g.promiseCost(p);
+        const metaRow = this.el("div", "ph-chips");
+        this.chip(metaRow, `💶 ${cost}€`);
+        this.chip(metaRow, `⏱ ${p.ftime ?? 0} мин`);
+        this.chip(metaRow, `👥 ${(p.audience ?? []).length} групп`, "", (p.audience ?? []).map((x) => this.groupMeta(String(x)).name).join(", "));
+        card.appendChild(metaRow);
+
+        const meters = this.el("div", "ph-meters");
+        this.meter(meters, "Память", Number(p.memory ?? 50), { text: `${Math.round(Number(p.memory ?? 50))}%` });
+        this.meter(meters, "Заметность", Number(p.visibility ?? 20), { text: `${Math.round(Number(p.visibility ?? 20))}%` });
+        card.appendChild(meters);
+
+        const reason = g.promiseBlockReason(p);
+        if (reason) card.appendChild(this.el("div", "ph-block", "⛔ " + reason));
+        const btn = this.button(card, `✅ Выполнить · €${cost} · ${p.ftime ?? 0} мин`, () => this.onFulfill(String(p.uid)), "ph-action");
+        btn.disabled = !!reason;
+        if (reason) btn.title = reason;
+        b.appendChild(card);
+      }
+
+      const done = g.promises.filter((p) => p.status === "completed");
+      const broken = g.promises.filter((p) => p.status === "broken");
+      if (done.length || broken.length) {
+        this.section(b, "Итоги", "");
+        const row = this.el("div", "ph-chips");
+        for (const p of done) this.chip(row, `✅ ${p.title}`, "ok");
+        for (const p of broken) this.chip(row, `❌ ${p.title}`, "bad");
+        b.appendChild(row);
+      }
+      return;
+    }
+
+    if (avail.length === 0) {
+      b.appendChild(this.el("div", "ph-empty", "Новых обещаний нет — говори с людьми. Доступные варианты появляются после разговоров."));
+      return;
+    }
+    b.appendChild(this.el("div", "ph-muted", "Подойди к человеку лично и выбери обещание в разговоре."));
+    for (const t of avail) {
+      const meta = this.topicMeta(t.topic);
+      const card = this.el("div", "ph-card");
+      const head = this.el("div", "ph-card-head");
+      head.appendChild(this.el("span", "ph-loc-icon", meta.icon));
+      head.appendChild(this.el("b", "", t.title ?? "Обещание"));
+      this.chip(head, `${meta.icon} ${meta.name}`, "", "Тема");
+      if (t.needs_kol) this.chip(head, "⚠ Кольцов", "warn", "Понадобится поддержка Кольцова");
+      card.appendChild(head);
+      const info = this.el("div", "ph-chips");
+      this.chip(info, `💶 ${t.cost ?? 0}€`);
+      this.chip(info, `⏱ ${t.time_cost ?? 0} мин`);
+      this.chip(info, `⏳ до дня ${t.deadline ?? 7}`);
+      card.appendChild(info);
+      if (t.desc) card.appendChild(this.el("div", "ph-desc", t.desc));
+      const givers = this.giversFor(String(t.id));
+      if (givers.length) {
+        const row = this.el("div", "ph-chips");
+        for (const x of givers) {
+          this.chip(row, `${x.npc.emoji ?? "👤"} ${x.npc.name ?? "?"} · ${x.place}`, x.available ? "ok" : "", `${x.npc.profession ?? ""} · ${x.place}`);
+        }
+        card.appendChild(row);
+      }
+      b.appendChild(card);
+    }
+  }
+
+  onFulfill(uid) {
+    this.toast(this.game.fulfillPromise(uid));
+    this.drainUnlocksToasts();
+    const closePhone = this.game.justSlept || this.game.gameOver;
+    if (closePhone) this.modals.phone.dim.style.display = "none";
+    this.world._afterAction("");
+    if (!closePhone) this.drawPhone(false);
+  }
+
+  phoneSummary() {
+    const b = this.modals.phone.bodyEl;
+    const g = this.game;
+    const avg = this.avgSupport();
+    const act = g.activePromises();
+    const done = g.promises.filter((p) => p.status === "completed").length;
+    const pred = g.predictedTopics();
+
+    const stats = this.el("div", "ph-stats");
+    const stat = (k, v) => {
+      const c = this.el("div", "ph-stat");
+      c.appendChild(this.el("div", "k", k));
+      c.appendChild(this.el("div", "v", v));
+      stats.appendChild(c);
+    };
+    stat("Средняя поддержка", `${avg}%`);
+    stat("Обещания", `${act.length} акт. · ${done} ✅`);
+    stat("До выборов", `${Math.max(0, 7 - g.day)} дн.`);
+    b.appendChild(stats);
+
+    this.section(b, "👥 Поддержка групп", `средняя ${avg}%`);
+    const support = [...g.support.entries()]
+      .map(([k, v]) => ({ ...this.groupMeta(k), value: v }))
+      .sort((a, c) => c.value - a.value);
+    for (const r of support) this.meter(b, r.name, r.value, { icon: r.icon });
+
+    this.section(b, "📊 Повестка", g.isUnlocked("agenda_view") ? "о чём гудит город" : "закрыто");
+    if (g.isUnlocked("agenda_view")) {
+      const topics = [...g.agenda.entries()]
+        .map(([tid, v]) => ({ ...this.topicMeta(tid), value: v, stage: g.agendaWord(v), stageShort: g.agendaStage(v), predicted: pred.includes(String(tid)) }))
+        .sort((a, c) => c.value - a.value);
+      for (const t of topics) {
+        const row = this.el("div", "ph-topicrow");
+        this.meter(row, `${t.icon} ${t.name}`, t.value, { text: `${Math.round(t.value)}%` });
+        this.chip(row, t.stageShort, this.supportCls(t.value), `Повестка: ${t.stage} · решающий день ${t.decisive}`);
+        if (t.predicted) this.chip(row, "🔮", "gold", "Ты заранее разгадал тему");
+        b.appendChild(row);
+      }
+    } else {
+      b.appendChild(this.el("div", "ph-empty", "Обзор повестки откроется позже (день 4). Пока собирай слухи и подтверждай их в блокноте."));
+    }
+
+    this.section(b, "🔮 Прогноз", "");
+    if (pred.length) {
+      const row = this.el("div", "ph-chips");
+      for (const tid of pred) {
+        const m = this.topicMeta(tid);
+        this.chip(row, `${m.icon} ${m.name} · день ${m.decisive}`, "gold", "Тема станет важной — успей раньше");
+      }
+      b.appendChild(row);
+    } else {
+      b.appendChild(this.el("div", "ph-muted", "Подтверждённых прогнозов пока нет. Слух становится прогнозом после подтверждения вторым источником."));
+    }
+
+    this.section(b, "⏳ Ближайшие дедлайны", "");
+    if (act.length) {
+      const sorted = act.slice().sort((a, c) => a.deadline - c.deadline);
+      for (const p of sorted) {
+        const m = this.topicMeta(p.topic);
+        const row = this.el("div", "ph-deadline");
+        row.appendChild(this.el("span", "ph-deadline-name", `${m.icon} ${p.title}`));
+        const left = p.deadline - g.day;
+        this.chip(row, this.daysWord(left), left <= 1 ? "bad" : left <= 3 ? "warn" : "");
+        b.appendChild(row);
+      }
+      const more = this.el("button", "ph-seg-btn ph-wide", "📝 Открыть обещания");
+      more.type = "button";
+      more.addEventListener("click", () => this.onPhoneTab("promises"));
+      b.appendChild(more);
+    } else {
+      b.appendChild(this.el("div", "ph-muted", "Нет активных обещаний."));
+    }
+
+    const met = g.talkedTo.map((id) => g.npcById(String(id))).filter((n) => n.id);
+    if (met.length) {
+      this.section(b, "🤝 Люди", "доверие");
+      const row = this.el("div", "ph-chips");
+      for (const n of met) {
+        const rel = Number(g.rel.get(String(n.id)) ?? 0);
+        this.chip(row, `${n.emoji ?? "👤"} ${n.name ?? "?"} · 🤝${rel}`, rel > 0 ? "ok" : "", `${n.profession ?? ""} · доверие ${rel}`);
+      }
+      b.appendChild(row);
+    }
+  }
+
+  phonePaper() {
+    const b = this.modals.phone.bodyEl;
+    const p = this.game.todayPaper();
+    if (!p.headline && !p.body) {
+      b.appendChild(this.el("div", "ph-empty", "Сегодня выпуска нет. Загляни завтра."));
+      return;
+    }
+    const card = this.el("div", "ph-card");
+    const head = this.el("div", "ph-card-head");
+    head.appendChild(this.el("span", "ph-loc-icon", "📰"));
+    head.appendChild(this.el("b", "", "Городской вестник"));
+    this.chip(head, `день ${p.day ?? this.game.day}`, "");
+    if (!this.game.paperUnread()) this.chip(head, "✓ прочитано", "ok");
+    card.appendChild(head);
+    card.appendChild(this.el("div", "ph-paper-h", p.headline ?? ""));
+    for (const para of String(p.body ?? "").split("\n")) {
+      if (para.trim()) card.appendChild(this.el("p", "ph-paper-p", para));
+    }
+    b.appendChild(card);
+    this.game.markPaperRead();
+  }
+
+  openPaper(text) {
+    this.phoneTab = "paper";
+    this.drawPhone(true);
+    this.modals.phone.dim.style.display = "";
+    this.toast(text.split("\n")[0]);
+  }
+
+  // ---------- ночь / выборы / меню ----------
+
+  buildNight() {
+    this.modal("night", 660, (m) => {
+      m.title = this.label(m.box, "", 24);
+      m.bodyEl = this.body(m, 17);
+      m.bodyEl.classList.add("ph-body");
+      this.button(m.box, "☀ Проснуться в офисе", () => {
+        m.dim.style.display = "none";
+        this.world.wakeHome();
+      });
+    });
+  }
+
+  showNight(_summary) {
+    const m = this.modals.night;
+    m.title.textContent = this.game.day > 1 ? `ДЕНЬ ${Math.min(this.game.day - 1, 7)} ЗАКОНЧЕН` : "НОЧЬ";
+    const b = m.bodyEl;
+    b.innerHTML = "";
+    const day = Math.min(this.game.day - 1, 7);
+    const learned = this.game.infosOfDay(day);
+    const made = this.game.promisesOfDay(day);
+    const tom = this.game.eventsOfDay(this.game.day);
+    const notes = this.game.morningNotes.slice();
+    this.game.morningNotes = [];
+
+    const chips = this.el("div", "ph-chips");
+    this.chip(chips, `📚 узнано: ${learned.length}`, learned.length ? "ok" : "");
+    this.chip(chips, `📝 обещаний: ${made.length}`, made.length ? "gold" : "");
+    this.chip(chips, `📅 завтра: ${tom.length}`, tom.length ? "warn" : "");
+    b.appendChild(chips);
+
+    if (learned.length) {
+      this.section(b, "📚 Что ты узнал", "");
+      for (const iid of learned) {
+        const inf = this.game.infoById(iid);
+        if (!inf.text) continue;
+        const t = this.topicMeta(inf.topic);
+        const n = this.game.npcById(String(this.game.infoSource[iid] ?? ""));
+        const card = this.el("div", "ph-card");
+        const head = this.el("div", "ph-card-head");
+        head.appendChild(this.el("span", "ph-loc-icon", t.icon));
+        this.chip(head, t.name, "", "Тема");
+        if (n.name) this.chip(head, `👤 ${n.name}`, "");
+        card.appendChild(head);
+        card.appendChild(this.el("div", "ph-note-text", inf.text));
+        b.appendChild(card);
+      }
+    }
+
+    if (made.length) {
+      this.section(b, "📝 Что ты обещал", "");
+      for (const p of made) {
+        const t = this.topicMeta(p.topic);
+        const card = this.el("div", "ph-card");
+        const head = this.el("div", "ph-card-head");
+        head.appendChild(this.el("span", "ph-loc-icon", t.icon));
+        head.appendChild(this.el("b", "", p.title ?? "Обещание"));
+        this.chip(head, `⏳ до дня ${p.deadline}`, "");
+        this.chip(head, `💶 ${p.cost ?? 0}€`, "");
+        card.appendChild(head);
+        b.appendChild(card);
+      }
+    }
+
+    if (tom.length) {
+      this.section(b, "📅 Что будет завтра", "");
+      for (const e of tom) {
+        const t = this.topicMeta(e.topic);
+        const card = this.el("div", "ph-card");
+        const head = this.el("div", "ph-card-head");
+        head.appendChild(this.el("span", "ph-loc-icon", t.icon));
+        head.appendChild(this.el("b", "", e.title ?? "Событие"));
+        this.chip(head, `${t.icon} ${t.name}`, "", "Тема");
+        card.appendChild(head);
+        if (e.desc) card.appendChild(this.el("div", "ph-desc", e.desc));
+        b.appendChild(card);
+      }
+    }
+
+    if (notes.length) {
+      this.section(b, "🔓 Новое", "");
+      for (const note of notes) {
+        const card = this.el("div", "ph-card");
+        card.appendChild(this.el("div", "ph-note-text", note));
+        b.appendChild(card);
+      }
+    }
+
+    if (!learned.length && !made.length && !tom.length && !notes.length) {
+      b.appendChild(this.el("div", "ph-empty", "Спокойная ночь. Ничего не произошло."));
+    }
+    const hint = this.el("div", "ph-muted");
+    hint.textContent = "Люди запоминают обещания. Проверь дедлайны в телефоне.";
+    b.appendChild(hint);
+    m.dim.style.display = "";
+  }
+
+  buildElection() {
+    this.modal("election", 680, (m) => {
+      this.label(m.box, "🗳 Выборы", 24);
+      m.bodyEl = this.body(m, 17);
+      m.bodyEl.classList.add("ph-body");
+      this.button(m.box, "🔄 Начать заново", () => {
+        m.dim.style.display = "none";
+        this.game.resetRun();
+        this.world.gotoMap("city", { x: 460, y: 930 });
+      });
+    });
+  }
+
+  showElection() {
+    const m = this.modals.election;
+    const e = this.game.election ?? {};
+    if (!e || !Object.keys(e).length) {
+      m.bodyEl.textContent = "Выборы ещё не прошли.";
+      m.dim.style.display = "";
+      return;
+    }
+    const b = m.bodyEl;
+    b.innerHTML = "";
+
+    const hero = this.el("div", "ph-card" + (e.win ? " current" : ""));
+    hero.appendChild(this.el("div", "ph-paper-h", e.win ? "🎉 ПОБЕДА!" : "💔 ПОРАЖЕНИЕ"));
+    hero.appendChild(this.el("div", "ph-muted", e.win
+      ? "Ты переизбран. Тебя помнят по делам, а не по словам."
+      : "Городу нужны были дела."));
+    const stats = this.el("div", "ph-stats");
+    const stat = (k, v, cls = "") => {
+      const c = this.el("div", "ph-stat");
+      c.appendChild(this.el("div", "k", k));
+      c.appendChild(this.el("div", `v ${cls}`.trim(), v));
+      stats.appendChild(c);
+    };
+    stat("Обещаний", this.game.promises.length);
+    stat("Выполнено", e.completed ?? 0, "ph-good");
+    stat("Провалено", e.broken ?? 0, (e.broken ?? 0) > 0 ? "ph-bad" : "");
+    hero.appendChild(stats);
+    b.appendChild(hero);
+
+    const res = e.resolved ?? [];
+    this.section(b, "✅ Решённые проблемы", `${res.length}`);
+    if (res.length) {
+      const row = this.el("div", "ph-chips");
+      for (const tid of res) {
+        const t = this.topicMeta(tid);
+        this.chip(row, `${t.icon} ${t.name}`, "ok");
+      }
+      b.appendChild(row);
+    } else {
+      b.appendChild(this.el("div", "ph-muted", "Решённых проблем нет."));
+    }
+
+    const missed = [];
+    for (const t of this.game.D.topics?.topics ?? []) {
+      const tid = String(t.id);
+      if (!res.includes(tid) && ((this.game.agenda.get(tid) ?? 0) >= 50 || this.game.hasBrokenTopic(tid))) missed.push(tid);
+    }
+    this.section(b, "❌ Упущенные проблемы", `${missed.length}`);
+    if (missed.length) {
+      const row = this.el("div", "ph-chips");
+      for (const tid of missed) {
+        const t = this.topicMeta(tid);
+        this.chip(row, `${t.icon} ${t.name}`, "bad");
+      }
+      b.appendChild(row);
+    } else {
+      b.appendChild(this.el("div", "ph-muted", "Ничего важного не упущено."));
+    }
+
+    const pred = e.predicted ?? [];
+    this.section(b, "🔮 Ты заранее разгадал", `${pred.length}`);
+    if (pred.length) {
+      const row = this.el("div", "ph-chips");
+      for (const tid of pred) {
+        const t = this.topicMeta(tid);
+        this.chip(row, `${t.icon} ${t.name}`, "gold", "Город это ценит");
+      }
+      b.appendChild(row);
+    } else {
+      b.appendChild(this.el("div", "ph-muted", "Прогнозов не было — ты шёл вслед за повесткой."));
+    }
+
+    this.section(b, "👥 Поддержка групп", `средняя ${e.avg_support ?? this.avgSupport()}%`);
+    const support = e.support instanceof Map ? [...e.support.entries()] : Object.entries(e.support ?? {});
+    for (const [k, v] of support.slice().sort((a, c) => c[1] - a[1])) {
+      const meta = this.groupMeta(String(k));
+      this.meter(b, meta.name, Number(v), { icon: meta.icon });
+    }
+
+    if (!e.win) {
+      const tips = [];
+      if ((e.completed ?? 0) < 3) tips.push("Два дешёвых обещания — не кампания. Решай значимые проблемы и доводи до конца.");
+      if ((e.broken ?? 0) > 2) tips.push("Не давай обещаний, которые не потянешь. Люди помнят каждый провал.");
+      if (pred.length === 0) tips.push("Слушай людей раньше — кто предсказал повестку, тот успел первым.");
+      if (tips.length) {
+        this.section(b, "💡 Советы", "");
+        for (const tip of tips) {
+          const card = this.el("div", "ph-card");
+          card.appendChild(this.el("div", "ph-note-text", tip));
+          b.appendChild(card);
+        }
+      }
+    }
+
+    const hint = this.el("div", "ph-muted");
+    hint.textContent = "Жители помнят твои обещания.";
+    b.appendChild(hint);
+    m.dim.style.display = "";
+  }
+
+  buildMenu() {
+    this.modal("menu", 420, (m) => {
+      this.label(m.box, "Меню", 22);
+      const items = [
+        ["💾 Сохранить", () => { this.toast(this.game.saveGame()); }],
+        ["📂 Загрузить", () => {
+          const msg = this.game.loadGame();
+          this.world.gameOverRelaunch();
+          this.toast(msg);
+        }],
+        ["🔄 Заново", () => {
+          m.dim.style.display = "none";
+          this.game.resetRun();
+          this.world.gotoMap("city", { x: 460, y: 930 });
+        }],
+        ["Закрыть", () => { m.dim.style.display = "none"; }],
+      ];
+      for (const it of items) this.button(m.box, it[0], it[1]);
+    });
+  }
+
+  toggleMenu() {
+    const m = this.modals.menu;
+    m.dim.style.display = m.dim.style.display === "none" ? "" : "none";
+  }
+}
