@@ -141,8 +141,11 @@ check("старый сейв включает принтер", gs.isUnlocked("pr
 const gp = new GameState(D);
 gp.resetRun();
 const planNotes = gp.gainInfo("hospital_meds", "doctor_elena");
-check("инфа сразу предлагает план", planNotes.some((n) => n.includes("Новый план")));
-check("план открылся по информации", String(gp.strategy) === "quick");
+check("инфа сразу предлагает план", planNotes.some((n) => n.includes("Новая стратегия")));
+check("план не навязан автоматически", String(gp.strategy) === "");
+check("игра просит выбрать план", gp.needsPlanChoice());
+const planSel = gp.selectStrategy("quick");
+check("план выбран вручную", String(gp.strategy) === "quick" && planSel.includes("План выбран"));
 check("HUD ведёт по плану", String(gp.currentObjective().id ?? "").startsWith("plan:quick"));
 check("первый шаг плана — лекарства", String(gp.currentObjective().title ?? "").includes("Лекарства"));
 gp.saveGame();

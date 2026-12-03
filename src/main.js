@@ -152,7 +152,7 @@ async function main() {
     if (qs.get("pview") === "available") ui.promisesView = "available";
     if (qs.get("nfilter")) ui.notesFilter = qs.get("nfilter");
     if (qs.get("ntopic")) ui.notesTopic = qs.get("ntopic");
-    ui.togglePhone();
+    ui.togglePhone(true);
   }
 
   // DEV/скриншоты: ?show=night|election — сразу показать итоговый экран.

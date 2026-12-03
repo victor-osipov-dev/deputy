@@ -352,13 +352,13 @@ export class UI {
     });
   }
 
-  togglePhone() {
+  togglePhone(forceTab = false) {
     const m = this.modals.phone;
     if (m.dim.style.display !== "none") {
       m.dim.style.display = "none";
       return;
     }
-    if (this.game.hasStrategyNews() && this.game.availableStrategies().length) this.phoneTab = "plan";
+    if (!forceTab && this.game.hasStrategyNews() && this.game.availableStrategies().length) this.phoneTab = "plan";
     this.drawPhone(true);
     m.dim.style.display = "";
   }
@@ -367,7 +367,7 @@ export class UI {
     const g = this.game;
     return [
       { id: "map", label: "🗺 Карта", locked: false },
-      { id: "plan", label: "🧭 План", locked: false, dot: g.hasStrategyNews() },
+      { id: "plan", label: "🧭 План", locked: false, dot: g.hasStrategyNews() || g.needsPlanChoice() },
       { id: "notes", label: "📓 Блокнот", locked: !g.isUnlocked("notebook"), badge: g.isUnlocked("notebook") ? g.infoCollected.length : 0 },
       { id: "promises", label: "📝 Обещания", locked: !g.isUnlocked("promises"), badge: g.isUnlocked("promises") ? g.activePromises().length : 0 },
       { id: "summary", label: "📊 Сводка", locked: false },
@@ -500,6 +500,89 @@ export class UI {
     b.appendChild(grid);
   }
 
+  planSection(num, title, right = "") {
+    const row = this.el("div", "ph-plan-sec");
+    row.appendChild(this.el("span", "ph-plan-num", String(num)));
+    row.appendChild(this.el("span", "ph-plan-sec-title", title));
+    if (right) row.appendChild(this.el("span", "ph-muted", right));
+    return row;
+  }
+
+  giverFor(tid, preferredNpc = "") {
+    const givers = this.giversFor(String(tid));
+    if (preferredNpc) {
+      const pick = givers.find((x) => String(x.npc.id) === String(preferredNpc));
+      if (pick) return pick;
+      const n = this.game.npcById(String(preferredNpc));
+      if (n.id) {
+        const where = this.game.npcWhere(String(preferredNpc));
+        const loc = String(where.loc ?? "");
+        const place = loc === "district" ? "Жилой район" : loc === "city" ? "Улицы центра" : this.game.locationName(loc);
+        return {
+          npc: n,
+          available: !!where.loc,
+          place: where.loc ? place : "обычно: " + this.game.locationName(String(n.location ?? "")),
+        };
+      }
+    }
+    return givers.find((x) => x.available) ?? givers[0] ?? null;
+  }
+
+  promiseGiver(tid) {
+    const givers = this.giversFor(String(tid));
+    return givers.find((x) => x.available && this.nearNpc(x.npc.id))
+      ?? givers.find((x) => x.available)
+      ?? givers[0]
+      ?? null;
+  }
+
+  nearNpc(npcId, radius = 200) {
+    const where = this.game.npcWhere(String(npcId));
+    if (!where.loc) return false;
+    const marker = this.game.npcMarker(String(npcId));
+    if (!marker || marker.map !== this.world?.mapId) return false;
+    const p = this.world?.player;
+    if (!p) return false;
+    return Math.hypot(p.x - marker.x, p.y - marker.y) <= radius;
+  }
+
+  openGiverMap(tid, preferredNpc = "") {
+    const giver = this.giverFor(tid, preferredNpc);
+    if (!giver) {
+      this.toast("Сначала поговори с нужным человеком.");
+      return;
+    }
+    const where = this.game.npcWhere(giver.npc.id);
+    const loc = String(where.loc ?? giver.npc.location ?? "city");
+    const place = loc === "city" ? "Улицы центра" : this.game.locationName(loc);
+    this.mapSelected = loc;
+    this.phoneTab = "map";
+    this.drawPhone(true);
+    requestAnimationFrame(() => {
+      const card = this.modals.phone.bodyEl.querySelector(`[data-loc="${loc}"]`);
+      card?.scrollIntoView({ block: "center" });
+    });
+    this.toast(`📍 ${giver.npc.name}: ${where.loc ? place : giver.place}. Подойди, чтобы дать обещание.`);
+  }
+
+  onTakePromise(tid, preferredNpc = "") {
+    const giver = this.giverFor(tid, preferredNpc);
+    if (!giver) {
+      this.toast("Сначала поговори с нужным человеком.");
+      return;
+    }
+    if (!this.nearNpc(giver.npc.id)) {
+      this.openGiverMap(tid, preferredNpc);
+      return;
+    }
+    this.toast(this.game.makePromise(String(tid)));
+    this.drainUnlocksToasts();
+    const closePhone = this.game.justSlept || this.game.gameOver;
+    if (closePhone) this.modals.phone.dim.style.display = "none";
+    this.world._afterAction("");
+    if (!closePhone) this.drawPhone(false);
+  }
+
   phonePlan() {
     const b = this.modals.phone.bodyEl;
     const g = this.game;
@@ -507,94 +590,104 @@ export class UI {
 
     if (!plans.length) {
       const empty = this.el("div", "ph-empty");
-      empty.textContent = "План недели появится здесь, когда соберёшь первые сведения. Поговори с врачом, учителем, водителем или жителями района.";
+      empty.appendChild(this.el("div", "ph-empty-icons", "🧭  🎯  🗺"));
+      empty.appendChild(this.el("div", "", "Стратегии появятся после первых сведений."));
       b.appendChild(empty);
       return;
     }
 
-    let selected = g.selectedStrategy();
-    if (!selected.id) {
-      selected = plans[0];
-      g.strategy = String(selected.id);
-      g.stateChanged();
-    }
-    const steps = g.strategySteps(selected);
+    const selected = g.selectedStrategy();
+    const hasPlan = !!selected.id;
+    const steps = hasPlan ? g.strategySteps(selected) : [];
     const done = steps.filter((s) => s.done).length;
-    const next = g.strategyNextStep(selected);
+    const next = hasPlan ? g.strategyNextStep(selected) : null;
 
-    if (!g.planIntroSeen) {
-      const intro = this.el("div", "ph-card ph-plan-intro");
-      intro.appendChild(this.el("div", "ph-plan-intro-head", "🧭 План — это стратегия"));
-      intro.appendChild(this.el("div", "ph-desc", "Смена плана меняет цель сверху и маршрут по дням."));
-      const tips = this.el("div", "ph-chips");
-      this.chip(tips, "🎯 новая цель", "gold");
-      this.chip(tips, "🗓 новый маршрут", "");
-      this.chip(tips, "🔄 в любой момент", "");
-      intro.appendChild(tips);
-      const ok = this.el("button", "ph-seg-btn", "Понятно");
-      ok.type = "button";
-      ok.addEventListener("click", () => {
-        g.markPlanIntroSeen();
-        this.drawPhone(false);
-      });
-      intro.appendChild(ok);
-      b.appendChild(intro);
-    }
-
-    const switchHead = this.el("div", "ph-switch-head");
-    switchHead.appendChild(this.el("div", "ph-switch-title", "🔄 Выбери план"));
-    switchHead.appendChild(this.el("div", "ph-switch-sub", plans.length > 1
-      ? "Нажми карточку — цель сверху и маршрут изменятся"
-      : "Пока открыт один план"));
-    b.appendChild(switchHead);
-
+    const strategyHead = this.planSection(1, "Стратегии");
+    strategyHead.id = "ph-strategy-head";
+    b.appendChild(strategyHead);
+    const strategyBox = this.el("div", "ph-plan-block");
     const picks = this.el("div", "ph-plan-picks");
     for (const p of plans) {
       const active = String(p.id) === String(selected.id);
       const btn = this.el("button", "ph-plan-pick" + (active ? " is-active" : ""));
       btn.type = "button";
       btn.setAttribute("aria-pressed", active ? "true" : "false");
-      btn.title = active ? "Текущий план" : `Сменить план на «${p.title}»`;
+      btn.title = active ? "Текущий план" : `Выбрать план «${p.title}»`;
       btn.appendChild(this.el("span", "ph-pick-radio", active ? "✓" : ""));
       const main = this.el("span", "ph-pick-main");
       main.appendChild(this.el("b", "", `${p.icon ?? "🧭"} ${p.title}`));
       main.appendChild(this.el("span", "", p.short ?? p.subtitle ?? ""));
       btn.appendChild(main);
-      btn.appendChild(this.el("span", "ph-pick-state", active ? "выбран" : "выбрать"));
+      btn.appendChild(this.el("span", "ph-pick-state", active ? "выбран" : plans.length === 1 ? "начать" : "выбрать"));
       btn.addEventListener("click", () => {
         if (active) return;
-        const msg = g.selectStrategy(p.id);
-        g.markPlanIntroSeen();
-        this.toast(msg);
+        this.toast(g.selectStrategy(p.id));
+        this.planJustChosen = true;
         this.drawPhone(true);
+        requestAnimationFrame(() => {
+          this.modals.phone.bodyEl.querySelector("#ph-tasks-head")?.scrollIntoView({ block: "start" });
+        });
       });
       picks.appendChild(btn);
     }
-    b.appendChild(picks);
+    strategyBox.appendChild(picks);
+    if (plans.length === 1) {
+      const locked = this.el("div", "ph-plan-pick is-locked");
+      locked.appendChild(this.el("span", "ph-pick-radio", "🔒"));
+      const main = this.el("span", "ph-pick-main");
+      main.appendChild(this.el("b", "", "Другие планы"));
+      main.appendChild(this.el("span", "", "откроются позже · пока выбора нет"));
+      locked.appendChild(main);
+      locked.appendChild(this.el("span", "ph-pick-state", "позже"));
+      strategyBox.appendChild(locked);
+    }
+    if (hasPlan) {
+      const basisList = Array.isArray(selected.basis)
+        ? selected.basis
+        : Object.entries(selected.basis ?? {})
+          .filter(([iid]) => g.infoCollected.includes(String(iid)))
+          .map(([, text]) => text);
+      if (basisList.length) {
+        const basis = this.el("div", "ph-chips");
+        for (const x of basisList) this.chip(basis, "🧠 " + x, "", "Из собранных сведений");
+        strategyBox.appendChild(basis);
+      }
+    }
+    b.appendChild(strategyBox);
 
-    const hero = this.el("div", "ph-card ph-plan-hero current");
-    const head = this.el("div", "ph-card-head");
-    head.appendChild(this.el("span", "ph-loc-icon", selected.icon ?? "🧭"));
-    head.appendChild(this.el("b", "", selected.title ?? "План"));
-    this.chip(head, `✓ ${done}/${steps.length}`, done === steps.length ? "ok" : "gold", "Выполнено шагов");
-    hero.appendChild(head);
-    hero.appendChild(this.el("div", "ph-desc", selected.why ?? selected.subtitle ?? ""));
-    const basisList = Array.isArray(selected.basis)
-      ? selected.basis
-      : Object.entries(selected.basis ?? {})
-        .filter(([iid]) => g.infoCollected.includes(String(iid)))
-        .map(([, text]) => text);
-    if (basisList.length) {
-      const basis = this.el("div", "ph-chips");
-      for (const x of basisList) this.chip(basis, "🧠 " + x, "", "Из собранных сведений");
-      hero.appendChild(basis);
+    if (!hasPlan) {
+      b.appendChild(this.planSection(2, "Задачи плана", "пока закрыто"));
+      const locked = this.el("div", "ph-plan-locked");
+      locked.textContent = plans.length === 1
+        ? "Нажми «Начать» — покажу задачу и маршрут."
+        : "Сначала выбери стратегию — покажу, что делать.";
+      b.appendChild(locked);
+      return;
+    }
+
+    const tasksHead = this.planSection(2, "Задачи плана", `${done} из ${steps.length}`);
+    tasksHead.id = "ph-tasks-head";
+    tasksHead.insertBefore(this.el("span", "ph-chip gold", `${selected.icon ?? "🧭"} ${selected.title}`), tasksHead.lastChild);
+    if (plans.length > 1) {
+      const change = this.el("button", "ph-chip ph-chip-btn", "🔄 сменить");
+      change.type = "button";
+      change.title = "Вернуться к выбору плана";
+      change.addEventListener("click", () => {
+        this.modals.phone.bodyEl.querySelector("#ph-strategy-head")?.scrollIntoView({ block: "start" });
+      });
+      tasksHead.insertBefore(change, tasksHead.lastChild);
+    }
+    b.appendChild(tasksHead);
+    const tasks = this.el("div", "ph-plan-block ph-tasks");
+    if (this.planJustChosen) {
+      tasks.classList.add("ph-reveal");
+      this.planJustChosen = false;
     }
     const track = this.el("div", "ph-meter");
-    const fill = this.el("div", `ph-meter-fill ${this.supportCls(steps.length ? (done / steps.length) * 100 : 0)}`);
+    const fill = this.el("div", "ph-meter-fill gold");
     fill.style.width = `${steps.length ? Math.round((done / steps.length) * 100) : 0}%`;
     track.appendChild(fill);
-    hero.appendChild(track);
-    b.appendChild(hero);
+    tasks.appendChild(track);
 
     if (next) {
       const card = this.el("div", "ph-card ph-now");
@@ -606,14 +699,18 @@ export class UI {
       card.appendChild(nowHead);
       card.appendChild(this.el("div", "ph-desc", g.strategyStepHint(next)));
 
+      const giver = next.promise ? this.giverFor(String(next.promise), String(next.npc ?? "")) : null;
+      const near = giver ? this.nearNpc(giver.npc.id) : false;
       const meta = this.el("div", "ph-chips");
       const p = next.promise ? g.promiseByTemplate(next.promise) : null;
       if (next.promise) {
         const t = g.templateById(String(next.promise));
         if (p) {
           if (p.status === "completed") this.chip(meta, "✅ выполнено", "ok");
-          else if (p.status === "broken") this.chip(meta, "❌ сорвано", "bad");
-          else {
+          else if (p.status === "broken") {
+            this.chip(meta, "❌ сорвано", "bad");
+            if (giver) this.chip(meta, near ? `📍 рядом: ${giver.npc.name}` : `📍 ${giver.npc.name}: ${giver.place}`, near ? "ok" : "warn");
+          } else {
             this.chip(meta, `💶 ${g.promiseCost(p)}€`);
             this.chip(meta, `⏱ ${p.ftime ?? 0} мин`);
             this.chip(meta, `⏳ до дня ${p.deadline}`, p.deadline - g.day <= 1 ? "bad" : "warn");
@@ -623,8 +720,10 @@ export class UI {
           this.chip(meta, "📝 можно взять", "gold");
           this.chip(meta, `💶 ${t.cost ?? 0}€`);
           this.chip(meta, `⏱ ${t.time_cost ?? 0} мин`);
+          if (giver) this.chip(meta, near ? `📍 рядом: ${giver.npc.name}` : `📍 ${giver.npc.name}: ${giver.place}`, near ? "ok" : "warn");
         } else {
           this.chip(meta, "🔒 сначала разговор", "warn");
+          if (giver) this.chip(meta, `📍 ${giver.npc.name}: ${giver.place}`, "warn");
         }
       }
       if (next.printed) {
@@ -641,9 +740,9 @@ export class UI {
 
       const actions = this.el("div", "ph-chips");
       if (next.promise && (!p && next.unlocked || p && p.status === "broken")) {
-        const take = this.el("button", "ph-seg-btn is-active", p && p.status === "broken" ? "📝 Дать заново" : "📝 Взять обещание");
+        const take = this.el("button", "ph-seg-btn is-active", p && p.status === "broken" ? "📝 Дать заново" : "📝 Дать обещание");
         take.type = "button";
-        take.addEventListener("click", () => this.takeFromPlan(String(next.promise)));
+        take.addEventListener("click", () => this.onTakePromise(String(next.promise), String(next.npc ?? "")));
         actions.appendChild(take);
       } else if (next.promise && p && (p.status === "promised" || p.status === "progress")) {
         const doIt = this.el("button", "ph-seg-btn is-active", "✅ Выполнить");
@@ -664,15 +763,17 @@ export class UI {
       go.addEventListener("click", () => { this.modals.phone.dim.style.display = "none"; });
       actions.appendChild(go);
       card.appendChild(actions);
-      b.appendChild(card);
+      tasks.appendChild(card);
     } else {
       const doneCard = this.el("div", "ph-card ph-now");
       doneCard.appendChild(this.el("div", "ph-paper-h", "✅ План выполнен"));
-      doneCard.appendChild(this.el("div", "ph-desc", "Проверь дедлайны и иди спать до выборов. Если есть деньги и время — можно взять ещё одно обещание."));
-      b.appendChild(doneCard);
+      doneCard.appendChild(this.el("div", "ph-desc", "Проверь дедлайны и иди спать до выборов."));
+      tasks.appendChild(doneCard);
     }
+    b.appendChild(tasks);
 
-    this.section(b, "🗓 Маршрут", `${done} из ${steps.length}`);
+    b.appendChild(this.planSection(3, "Маршрут по дням"));
+    const routeBox = this.el("div", "ph-plan-block");
     const timeline = this.el("div", "ph-timeline");
     for (const s of steps) {
       const current = next && s.index === next.index;
@@ -707,8 +808,8 @@ export class UI {
       row.appendChild(body);
       timeline.appendChild(row);
     }
-    b.appendChild(timeline);
-    b.appendChild(this.el("div", "ph-muted", "План можно сменить в любой момент. Галочки ставятся сами, подробная подсказка — в карточке «Сейчас»."));
+    routeBox.appendChild(timeline);
+    b.appendChild(routeBox);
   }
 
   legend(parent, color, text) {
@@ -948,12 +1049,17 @@ export class UI {
     const out = [];
     for (const n of this.game.D.npcs?.npcs ?? []) {
       if (!(n.promises ?? []).includes(tid)) continue;
+      const dlg = this.game.dialogueById(String(n.dialogue ?? ""));
+      const canGive = (dlg.options ?? []).some((o) => (o.unlock_promises ?? []).map(String).includes(String(tid))
+        || String(o.creates_promise ?? "") === String(tid));
+      if (!canGive) continue;
       const where = this.game.npcWhere(String(n.id));
-      const onStreets = ["city", "district"].includes(String(where.loc ?? ""));
+      const loc = String(where.loc ?? "");
+      const place = loc === "district" ? "Жилой район" : loc === "city" ? "Улицы центра" : this.game.locationName(loc);
       out.push({
         npc: n,
         available: !!where.loc,
-        place: where.loc ? (onStreets ? "на улицах" : this.game.locationName(String(where.loc))) : "обычно: " + this.game.locationName(String(n.location ?? "")),
+        place: where.loc ? place : "обычно: " + this.game.locationName(String(n.location ?? "")),
       });
     }
     return out;
@@ -1029,7 +1135,6 @@ export class UI {
       b.appendChild(this.el("div", "ph-empty", "Новых обещаний нет — говори с людьми. Доступные варианты появляются после разговоров."));
       return;
     }
-    b.appendChild(this.el("div", "ph-muted", "Подойди к человеку лично и выбери обещание в разговоре."));
     for (const t of avail) {
       const meta = this.topicMeta(t.topic);
       const card = this.el("div", "ph-card");
@@ -1053,17 +1158,12 @@ export class UI {
         }
         card.appendChild(row);
       }
+      const giver = this.promiseGiver(String(t.id));
+      const near = giver ? this.nearNpc(giver.npc.id) : false;
+      const take = this.button(card, near ? "📝 Дать обещание" : "📍 Где дать обещание", () => this.onTakePromise(String(t.id)), "ph-action");
+      if (!near) take.title = "Телефон покажет, куда подойти";
       b.appendChild(card);
     }
-  }
-
-  takeFromPlan(tid) {
-    this.toast(this.game.makePromise(String(tid)));
-    this.drainUnlocksToasts();
-    const closePhone = this.game.justSlept || this.game.gameOver;
-    if (closePhone) this.modals.phone.dim.style.display = "none";
-    this.world._afterAction("");
-    if (!closePhone) this.drawPhone(false);
   }
 
   onFulfill(uid) {

@@ -296,9 +296,8 @@ export class GameState {
       }
       for (const plan of this.availableStrategies()) {
         if (plansBefore.has(String(plan.id))) continue;
-        if (!this.strategy) this.strategy = String(plan.id);
         this.strategyNews.push(String(plan.id));
-        out.push(`🧭 Новый план: «${plan.title}». Он задаёт цель вверху экрана — сменить можно в 📱 → План.`);
+        out.push(`🧭 Новая стратегия: «${plan.title}». Выбери её в 📱 → План — она задаст цель.`);
       }
     } else {
       out.push("(уже записано)");
@@ -555,24 +554,23 @@ export class GameState {
     if (!plan.id && !plan.title) return "Нет такого плана.";
     if (!this.availableStrategies().some((p) => String(p.id) === String(plan.id))) return "Этот план ещё не открыт.";
     this.strategy = String(plan.id);
+    this.planIntroSeen = true;
     const next = this.strategyNextStep(plan);
+    this.checkTutorial();
     this.stateChanged();
-    return `🧭 План сменён: «${plan.title}» → новая цель: «${next?.title ?? "план выполнен"}».`;
+    return `🧭 План выбран: «${plan.title}» → цель: «${next?.title ?? "план выполнен"}».`;
   }
 
   markStrategyNewsSeen() {
     this.strategyNews = [];
   }
 
-  markPlanIntroSeen() {
-    if (this.planIntroSeen) return;
-    this.planIntroSeen = true;
-    this.checkTutorial();
-    this.stateChanged();
-  }
-
   hasStrategyNews() {
     return (this.strategyNews ?? []).length > 0;
+  }
+
+  needsPlanChoice() {
+    return !this.strategy && this.availableStrategies().length > 0;
   }
 
   strategyStepDone(step) {
@@ -671,7 +669,7 @@ export class GameState {
       } else if (!this.unlockedPromises.includes(String(step.promise))) {
         parts.push("Сначала поговори с нужным человеком.");
       } else {
-        parts.push("Обещание можно взять в телефоне.");
+        parts.push("Обещание можно дать рядом с нужным человеком.");
       }
     }
     if (step.npc) {
@@ -1417,13 +1415,6 @@ export class GameState {
     this.strategy = String(data.strategy ?? "");
     this.strategyNews = Array.isArray(data.strategy_news) ? data.strategy_news.map(String) : [];
     this.planIntroSeen = !!data.plan_intro;
-    if (!this.strategy) {
-      const avail = this.availableStrategies();
-      if (avail.length) this.strategy = String(avail[0].id);
-    }
-    if (!this.planIntroSeen && this.strategy && !this.strategyNews.includes(this.strategy)) {
-      this.strategyNews.push(this.strategy);
-    }
     this.visited = data.visited ?? [];
     this.hintsSeen = data.hints ?? [];
     this.paperSeen = !!data.paper_seen;
