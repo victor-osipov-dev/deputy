@@ -29,7 +29,7 @@ Babylon.js лежит локально (`assets/vendor/babylon.js`, UMD с jsDel
 | Файл | Источник (Godot) | Что |
 |---|---|---|
 | `src/game_state.js` | `scripts/game_state.gd` | вся игровая логика (сигналы → колбеки `onState/onDayStarted/onGameEnded`, сейвы → localStorage) |
-| `src/tex.js` | `scripts/world/tex.gd` | атлас Kenney RPG Urban Kit для города + modern-city для интерьеров, генерация пешеходов |
+| `src/tex.js` | `scripts/world/tex.gd` | атлас Kenney RPG Urban Kit для города, процедурные полы/стены/мебель для интерьеров, генерация пешеходов |
 | `src/city_plan.js` | — (новое) | чистые планировщики города: земля, разметка, объекты; общие для игры и PNG-превью |
 | `src/world.js` | `scripts/world/{world_base,city,interior,player,npc}.gd` | сборка карт, физика, y-sort, взаимодействия, рендер |
 | `src/ui.js` | `scripts/world/world_ui.gd` | HUD, тосты, диалог, телефон, ночь, выборы, меню |
@@ -63,7 +63,8 @@ Babylon.js лежит локально (`assets/vendor/babylon.js`, UMD с jsDel
 ## Карта города
 
 Город собран из **Kenney RPG Urban Kit** (CC0, `assets/urban_tilemap.png`): 27×18 тайлов 16×16,
-шаг 17px, один тайл мира = 32px. Интерьеры по-прежнему используют старый modern-city атлас.
+шаг 17px, один тайл мира = 32px. Интерьеры рисуются кодом в том же пиксельном стиле: у каждого
+здания свой пол, стены и набор мебели (столы, классы, приёмная, зал заседаний, палаты, архив).
 
 Пайплайн (без браузера и без внешних редакторов):
 

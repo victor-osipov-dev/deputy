@@ -10,8 +10,8 @@
     ],
     "npc_spots": {"assistant": [550, 380]},
     "props": [
-      {"id": "printer", "kind": "printer", "x": 810, "y": 200, "label": "Принтер"},
-      {"id": "paper", "kind": "paper", "x": 250, "y": 200, "label": "Свежая газета"},
+      {"id": "printer", "kind": "printer", "x": 810, "y": 250, "label": "Принтер"},
+      {"id": "paper", "kind": "paper", "x": 250, "y": 250, "label": "Свежая газета"},
       {"id": "bed", "kind": "bed", "x": 220, "y": 540, "label": "Кровать: спать"},
       {"id": "exit_office", "kind": "exit", "x": 550, "y": 660, "label": "Выход в город"}
     ]
@@ -27,7 +27,7 @@
     ],
     "npc_spots": {"teacher_anna": [400, 400], "principal": [850, 350]},
     "props": [
-      {"id": "board", "kind": "info_board", "topic": "school", "x": 550, "y": 140, "label": "Стенд объявлений"},
+      {"id": "board", "kind": "info_board", "topic": "school", "x": 615, "y": 140, "label": "Стенд объявлений"},
       {"id": "exit_school", "kind": "exit", "x": 550, "y": 660, "label": "Выход в город"}
     ]
   },
@@ -41,7 +41,7 @@
     ],
     "npc_spots": {"official": [300, 400], "deputy_kol": [800, 450]},
     "props": [
-      {"id": "council", "kind": "flavor", "x": 860, "y": 170, "label": "Двери зала", "text": "Зал заседаний. Главный вопрос — день 5: школа и транспорт."},
+      {"id": "council", "kind": "flavor", "x": 860, "y": 70, "label": "Двери зала", "text": "Зал заседаний. Главный вопрос — день 5: школа и транспорт."},
       {"id": "exit_hall", "kind": "exit", "x": 550, "y": 660, "label": "Выход в город"}
     ]
   },
@@ -55,7 +55,7 @@
     ],
     "npc_spots": {"doctor_elena": [350, 400], "patient_granny": [750, 420]},
     "props": [
-      {"id": "cabinet", "kind": "flavor", "x": 840, "y": 140, "label": "Шкаф с лекарствами", "text": "Полки почти пустые. Остатков дня на три."},
+      {"id": "cabinet", "kind": "flavor", "x": 840, "y": 250, "label": "Шкаф с лекарствами", "text": "Полки почти пустые. Остатков дня на три."},
       {"id": "exit_hosp", "kind": "exit", "x": 550, "y": 660, "label": "Выход в город"}
     ]
   },
@@ -69,7 +69,7 @@
     ],
     "npc_spots": {"journalist": [500, 400]},
     "props": [
-      {"id": "archive", "kind": "flavor", "x": 810, "y": 140, "label": "Подшивка", "text": "Старые выпуски. Город всегда гудит перед заседанием совета."},
+      {"id": "archive", "kind": "flavor", "x": 810, "y": 250, "label": "Подшивка", "text": "Старые выпуски. Город всегда гудит перед заседанием совета."},
       {"id": "exit_news", "kind": "exit", "x": 550, "y": 660, "label": "Выход в город"}
     ]
   }

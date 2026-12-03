@@ -15,13 +15,6 @@ const PX = Tex.PX;
 // (старые константы Modern City больше не используются для города)
 
 // ---------- константы interior.gd ----------
-const T_FLOOR = 745, T_WALLI = 227;
-const FURN = {
-  "Стол": 607, "Принтерная": 607, "Диван-кровать": 606,
-  "Класс 1": 543, "Класс 2": 544, "Кабинет директора": 886,
-  "Приёмная": 548, "Зал заседаний": 805, "Палата": 886,
-  "Склад лекарств": 579, "Отдел новостей": 804, "Архив": 875,
-};
 
 // ---------- world_base.gd ----------
 const WALK_MIN_PER_SEC = 1.0 / 0.8; // 1 игровая минута = 0.8 реальной секунды
@@ -46,6 +39,7 @@ export class World {
     this.solids = [];         // {x,y,w,h}
     this.interact = [];       // {x,y,r,kind,...}
     this.ylist = [];          // [{y, draw(ctx)}] сортируется по y
+    this.worldLabels = [];    // подписи поверх мира (не перекрываются персонажами)
     this.groundFns = [];      // земляной слой
     this.labelsCity = [];     // подписи рисуются в ysort-проходе
     this.districtRect = null; // {x,y,w,h}
@@ -126,6 +120,7 @@ export class World {
     this.solids = [];
     this.interact = [];
     this.ylist = [];
+    this.worldLabels = [];
     this.groundFns = [];
     this.buildingRects = [];
     this.roadRects = [];
@@ -436,12 +431,14 @@ export class World {
     this.solids = [];
     this.interact = [];
     this.ylist = [];
+    this.worldLabels = [];
     this.groundFns = [];
     this.buildingRects = [];
     this.districtRect = null;
 
-    this.groundFns.push((ctx) => Tex.tiled(ctx, T_FLOOR, 0, 0, sz[0], sz[1]));
-    this._wallsInterior(sz[0], sz[1]);
+    this.groundFns.push((ctx) => Tex.interiorFloor(ctx, loc, 0, 0, sz[0], sz[1]));
+    this.groundFns.push((ctx) => Tex.interiorRug(ctx, loc, sz[0], sz[1]));
+    this._wallsInterior(sz[0], sz[1], loc);
     this._label(String(this.conf.name ?? loc), 30, 16, 24);
     for (const o of this.conf.obstacles ?? []) this._furniture(o);
     for (const p of this.conf.props ?? []) this._prop(p);
@@ -534,14 +531,14 @@ export class World {
     this._solid(w, 0, 40, h);
   }
 
-  _wallsInterior(w, h) {
+  _wallsInterior(w, h, loc = "office") {
     const rects = [
-      [-40, -40, w + 80, 40], [-40, h, w + 80, 40],
-      [-40, 0, 40, h], [w, 0, 40, h],
+      ["top", -40, -40, w + 80, 40], ["bottom", -40, h, w + 80, 40],
+      ["left", -40, 0, 40, h], ["right", w, 0, 40, h],
     ];
     for (const r of rects) {
-      this.groundFns.push((ctx) => Tex.tiled(ctx, T_WALLI, r[0], r[1], r[2], r[3]));
-      this._solid(r[0], r[1], r[2], r[3]);
+      this.groundFns.push((ctx) => Tex.interiorWall(ctx, loc, r[0], r[1], r[2], r[3], r[4]));
+      this._solid(r[1], r[2], r[3], r[4]);
     }
   }
 
@@ -699,33 +696,38 @@ export class World {
   _furniture(o) {
     const r = { x: o.x, y: o.y, w: o.w, h: o.h };
     const label = String(o.label ?? "");
-    const idx = FURN[label] ?? 606;
-    this.ylist.push({ y: r.y, draw: (ctx) => Tex.tiledCanvas(ctx, Tex.furnitureTex(label, idx), r.x, r.y, r.w, r.h) });
+    this.ylist.push({ y: r.y + r.h, draw: (ctx) => Tex.furnitureScene(ctx, label, r.x, r.y, r.w, r.h) });
     this._solid(r.x, r.y, r.w, r.h);
   }
 
   _prop(p) {
     const pos = p;
     const kind = String(p.kind ?? "flavor");
-    if (kind === "exit") {
-      this.interact.push({ x: pos.x, y: pos.y, r: 60, kind: "exit", out: this._doorOut() });
-      this._label(String(p.label ?? "Выход"), pos.x - 60, pos.y + 20, 16);
-      return;
-    }
     const meta = { x: pos.x, y: pos.y, r: 60, kind };
     if (kind === "flavor") { meta.label = String(p.label ?? ""); meta.text = String(p.text ?? "..."); }
+    if (kind === "exit") meta.out = this._doorOut();
     this.interact.push(meta);
-    const y = pos.y - 16;
-    this.ylist.push({ y, draw: (ctx) => {
-      const t = Tex.propTex(kind, PX);
-      ctx.save(); ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(t, pos.x - PX / 2, y - PX / 2);
-      const lbl = String(p.label ?? "");
-      ctx.font = "16px system-ui, sans-serif";
-      ctx.fillStyle = "rgba(0,0,0,0.85)"; ctx.fillText(lbl, pos.x - 60 + 2, pos.y + 20 + 15 + 2);
-      ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fillText(lbl, pos.x - 60, pos.y + 20 + 15);
+    const sprite = Tex.propSprite(p);
+    const sw = sprite.width;
+    const sh = sprite.height;
+    this.ylist.push({ y: pos.y, draw: (ctx) => {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sprite, Math.round(pos.x - sw / 2), Math.round(pos.y - sh));
       ctx.restore();
     } });
+    const lbl = String(p.label ?? "");
+    if (lbl) this.worldLabels.push((ctx) => {
+      ctx.save();
+      ctx.font = "16px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = "rgba(0,0,0,0.85)";
+      ctx.fillText(lbl, pos.x + 1, pos.y + 23);
+      ctx.fillStyle = "rgba(255,255,255,0.95)";
+      ctx.fillText(lbl, pos.x, pos.y + 22);
+      ctx.restore();
+    });
   }
 
   _doorOut() {
@@ -1152,6 +1154,7 @@ export class World {
 
     const sorted = [...this.ylist].sort((a, b) => a.y - b.y);
     for (const it of sorted) it.draw(ctx);
+    for (const fn of this.worldLabels) fn(ctx);
     for (let i = 0; i < temp; i += 1) this.ylist.pop(); // временные элементы: игрок и маркер
 
     // тинт времени (world_base._update_tint)

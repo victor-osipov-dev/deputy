@@ -143,116 +143,6 @@ export function mcBig(i, px = PX) {
   return cv;
 }
 
-// В атласе Modern City нет принтера, газеты и кровати — рисуем их в том же 16x16 стиле.
-const PROP_ATLAS_TILE = { info_board: 616, flavor: 543 };
-const HEX = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-
-function sprite16(paint) {
-  const cv = document.createElement("canvas");
-  cv.width = 16; cv.height = 16;
-  const c = cv.getContext("2d");
-  const img = c.createImageData(16, 16);
-  const set = (x, y, color) => {
-    if (x < 0 || x > 15 || y < 0 || y > 15) return;
-    const [r, g, b] = HEX(color);
-    const o = (y * 16 + x) * 4;
-    img.data[o] = r; img.data[o + 1] = g; img.data[o + 2] = b; img.data[o + 3] = 255;
-  };
-  const rect = (x, y, w, h, color) => {
-    for (let yy = y; yy < y + h; yy += 1) for (let xx = x; xx < x + w; xx += 1) set(xx, yy, color);
-  };
-  paint({ set, rect });
-  c.putImageData(img, 0, 0);
-  return cv;
-}
-
-const PROP_SPRITES = {
-  printer: () => sprite16(({ set, rect }) => {
-    rect(5, 1, 6, 4, "#f4f4ee");   // лист бумаги
-    rect(5, 1, 6, 1, "#9aa5a7");
-    rect(4, 5, 8, 1, "#2b2b2b");
-    rect(3, 6, 10, 7, "#2b2b2b");  // корпус
-    rect(4, 7, 8, 5, "#9aa5a7");
-    rect(5, 8, 6, 2, "#6f7b7d");   // панель
-    set(9, 9, "#c04b3e"); set(11, 9, "#e8c34a");
-    rect(5, 11, 6, 1, "#3a3a3a");  // щель выдачи
-    rect(4, 13, 8, 1, "#6f7b7d");  // лоток
-  }),
-  paper: () => sprite16(({ set, rect }) => {
-    rect(2, 2, 12, 12, "#2b2b2b");
-    rect(3, 3, 10, 10, "#f4f4ee"); // газетный лист
-    rect(4, 4, 8, 3, "#2b2b2b");   // заголовок
-    rect(5, 5, 3, 1, "#f4f4ee");
-    rect(4, 8, 3, 4, "#777f82");   // колонки текста
-    rect(9, 8, 3, 4, "#777f82");
-    rect(8, 3, 1, 10, "#c9cfcb");  // сгиб
-    set(4, 13, "#c04b3e");
-  }),
-  bed: () => sprite16(({ set, rect }) => {
-    rect(2, 3, 1, 11, "#8a5a3b");  // спинка
-    rect(3, 7, 11, 6, "#2b2b2b");  // каркас
-    rect(4, 8, 9, 4, "#8a5a3b");
-    rect(4, 6, 9, 2, "#f4f4ee");   // матрас
-    rect(4, 5, 3, 2, "#f4f4ee");   // подушка
-    rect(8, 6, 5, 2, "#496b8c");   // одеяло
-    rect(8, 8, 5, 1, "#6b8fb3");
-    rect(3, 13, 1, 2, "#2b2b2b");  // ножки
-    rect(12, 13, 1, 2, "#2b2b2b");
-  }),
-};
-
-// Текстура пропса: свои спрайты для принтера/газеты/кровати, остальное — из атласа.
-export function propTex(kind, px = PX) {
-  const key = `prop${kind}x${px}`;
-  if (_cache.has(key)) return _cache.get(key);
-  const src = PROP_SPRITES[kind] ? PROP_SPRITES[kind]() : mcBig(PROP_ATLAS_TILE[kind] ?? 543, 16);
-  const cv = document.createElement("canvas");
-  cv.width = px; cv.height = px;
-  const c = cv.getContext("2d");
-  c.imageSmoothingEnabled = false;
-  c.drawImage(src, 0, 0, 16, 16, 0, 0, px, px);
-  _cache.set(key, cv);
-  return cv;
-}
-
-// Мебель интерьеров: где в атласе нет подходящего тайла, рисуем свой 16x16 спрайт.
-const FURN_SPRITES = {
-  "Диван-кровать": () => PROP_SPRITES.bed(),
-};
-
-export function furnitureTex(label, fallbackIndex, px = PX) {
-  const key = `furn${label}x${px}`;
-  if (_cache.has(key)) return _cache.get(key);
-  const custom = FURN_SPRITES[label]?.();
-  let cv;
-  if (custom) {
-    cv = document.createElement("canvas");
-    cv.width = px; cv.height = px;
-    const c = cv.getContext("2d");
-    c.imageSmoothingEnabled = false;
-    c.drawImage(custom, 0, 0, 16, 16, 0, 0, px, px);
-  } else {
-    cv = mcBig(fallbackIndex ?? 546, px);
-  }
-  _cache.set(key, cv);
-  return cv;
-}
-
-let _tileSeq = 0;
-// Заливка прямоугольника произвольной текстурой (для мебельных спрайтов).
-export function tiledCanvas(ctx, src, x, y, w, h) {
-  if (w <= 0 || h <= 0) return;
-  if (!src.__tileKey) src.__tileKey = `src${_tileSeq += 1}`;
-  const key = `pat${src.__tileKey}`;
-  let pat = _cache.get(key);
-  if (!pat) { pat = ctx.createPattern(src, "repeat"); _cache.set(key, pat); }
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.fillStyle = pat;
-  ctx.fillRect(0, 0, w, h);
-  ctx.restore();
-}
-
 // Заливка прямоугольника тайлом (земля, дороги, стены, полы). Аналог Tex.tiled().
 export function tiled(ctx, i, x, y, w, h, px = PX) {
   if (w <= 0 || h <= 0) return;
@@ -413,4 +303,763 @@ export function ambientChar(i) {
 export function col(r, g, b, a = 1) {
   const c = (v) => Math.round(Math.min(1, Math.max(0, v)) * 255);
   return `rgba(${c(r)},${c(g)},${c(b)},${a})`;
+}
+
+// ================= интерьеры =================
+// Modern City — городской атлас: мебели в нём нет, поэтому полы, стены,
+// мебель и пропсы интерьеров рисуем кодом в пиксельном стиле.
+
+const INT = {
+  outline: "#241c17",
+  woodDark: "#5f412e",
+  wood: "#8a603f",
+  woodLight: "#aa7a51",
+  woodTop: "#c18f62",
+  woodEdge: "#6d4b33",
+  paper: "#f1ecdf",
+  paperShade: "#cec6b4",
+  metalDark: "#353b40",
+  metal: "#697278",
+  metalLight: "#9ca6a9",
+  screenDark: "#263438",
+  screen: "#4d8791",
+  screenLight: "#8ecdd5",
+  fabricDark: "#383a49",
+  fabric: "#5b5f78",
+  fabricLight: "#7e839d",
+  white: "#f5f3ea",
+  mint: "#cfe0d8",
+  blue: "#6f9aa6",
+  blueLight: "#89b5c0",
+  blueDeep: "#557f8c",
+  green: "#5f8a5c",
+  greenDeep: "#3f6040",
+  red: "#a95a4c",
+  gold: "#c8a85b",
+  cork: "#b98a5a",
+};
+
+const INT_STYLE = {
+  office: { trim: "#b98b5e" },
+  school: { trim: "#d9cfb5" },
+  city_hall: { trim: "#c9b37a" },
+  hospital: { trim: "#e3ede7" },
+  news: { trim: "#3f2e28" },
+};
+
+function intLoc(loc) {
+  const key = String(loc);
+  return INT_STYLE[key] ? key : "office";
+}
+
+function intTile(key, w, h, paint) {
+  const k = `int:${key}`;
+  const hit = _cache.get(k);
+  if (hit) return hit;
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  paint(cv.getContext("2d"), w, h);
+  _cache.set(k, cv);
+  return cv;
+}
+
+function intFill(ctx, key, tile, x, y, w, h) {
+  if (w <= 0 || h <= 0) return;
+  const k = `pat:${key}`;
+  let pat = _cache.get(k);
+  if (!pat) {
+    pat = ctx.createPattern(tile, "repeat");
+    _cache.set(k, pat);
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = pat;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
+function intWood(key, base, light, seam) {
+  return intTile(key, 64, 64, (g) => {
+    g.fillStyle = base;
+    g.fillRect(0, 0, 64, 64);
+    for (let r = 0; r < 4; r += 1) {
+      const y = r * 16;
+      g.fillStyle = r % 2 ? light : base;
+      g.fillRect(0, y, 64, 16);
+      g.fillStyle = seam;
+      g.fillRect(0, y, 64, 1);
+      const off = r % 2 ? 26 : 9;
+      g.fillRect(off, y, 1, 16);
+      g.fillStyle = "rgba(255,255,255,.05)";
+      g.fillRect(off + 5, y + 4, 20, 1);
+      g.fillRect(off + 9, y + 10, 12, 1);
+      g.fillStyle = "rgba(0,0,0,.06)";
+      g.fillRect(off + 40, y + 7, 14, 1);
+      if (r % 2) {
+        g.fillStyle = "rgba(0,0,0,.20)";
+        g.fillRect(off - 3, y + 2, 2, 2);
+        g.fillRect(off - 3, y + 12, 2, 2);
+      }
+    }
+  });
+}
+
+function intMarble() {
+  return intTile("marble", 64, 64, (g) => {
+    g.fillStyle = "#9c9381";
+    g.fillRect(0, 0, 64, 64);
+    for (let ty = 0; ty < 2; ty += 1) {
+      for (let tx = 0; tx < 2; tx += 1) {
+        const x = tx * 32 + 1;
+        const y = ty * 32 + 1;
+        g.fillStyle = (tx + ty) % 2 ? "#d8d0bd" : "#cfc6b1";
+        g.fillRect(x, y, 30, 30);
+        g.fillStyle = "rgba(255,255,255,.24)";
+        g.fillRect(x, y, 30, 2);
+        g.fillRect(x, y, 2, 30);
+        g.fillStyle = "rgba(112,104,88,.22)";
+        g.fillRect(x + 6, y + 9, 10, 1);
+        g.fillRect(x + 14, y + 12, 8, 1);
+        g.fillRect(x + 9, y + 22, 12, 1);
+        g.fillRect(x + 20, y + 7, 6, 1);
+      }
+    }
+  });
+}
+
+function intHospitalFloor() {
+  return intTile("hospitalFloor", 64, 64, (g) => {
+    g.fillStyle = "#8fa39d";
+    g.fillRect(0, 0, 64, 64);
+    for (let ty = 0; ty < 2; ty += 1) {
+      for (let tx = 0; tx < 2; tx += 1) {
+        const x = tx * 32 + 1;
+        const y = ty * 32 + 1;
+        g.fillStyle = (tx + ty) % 2 ? "#b8c9c2" : "#aec1b9";
+        g.fillRect(x, y, 30, 30);
+        g.fillStyle = "rgba(255,255,255,.14)";
+        g.fillRect(x, y, 30, 2);
+        g.fillStyle = "rgba(0,0,0,.04)";
+        g.fillRect(x, y + 28, 30, 2);
+        g.fillStyle = "rgba(255,255,255,.24)";
+        g.fillRect(x + 5, y + 8, 2, 2);
+        g.fillRect(x + 22, y + 15, 2, 2);
+        g.fillStyle = "rgba(70,90,84,.16)";
+        g.fillRect(x + 14, y + 22, 2, 2);
+      }
+    }
+  });
+}
+
+function intPanelWall(key, base, seam, lighter) {
+  return intTile(key, 32, 32, (g) => {
+    g.fillStyle = base;
+    g.fillRect(0, 0, 32, 32);
+    g.fillStyle = seam;
+    g.fillRect(0, 0, 1, 32);
+    g.fillRect(16, 0, 1, 32);
+    g.fillStyle = lighter;
+    g.fillRect(1, 0, 2, 32);
+    g.fillRect(17, 0, 2, 32);
+    g.fillStyle = "rgba(0,0,0,.07)";
+    g.fillRect(14, 0, 2, 32);
+    g.fillRect(30, 0, 2, 32);
+  });
+}
+
+function intBrickWall(key, base, seam, lighter) {
+  return intTile(key, 32, 32, (g) => {
+    g.fillStyle = seam;
+    g.fillRect(0, 0, 32, 32);
+    for (let r = 0; r < 4; r += 1) {
+      const y = r * 8;
+      const off = r % 2 ? 8 : 0;
+      for (let c = -1; c < 3; c += 1) {
+        g.fillStyle = (r + c) % 2 ? base : lighter;
+        g.fillRect(off + c * 16 + 1, y + 1, 14, 6);
+      }
+    }
+  });
+}
+
+function intFloorTile(loc) {
+  switch (intLoc(loc)) {
+    case "school": return intWood("floor:school", "#a27c53", "#ae875b", "#755736");
+    case "city_hall": return intMarble();
+    case "hospital": return intHospitalFloor();
+    case "news": return intWood("floor:news", "#684a35", "#73533c", "#483225");
+    default: return intWood("floor:office", "#7e5c3f", "#896547", "#5b4230");
+  }
+}
+
+function intWallTile(loc) {
+  switch (intLoc(loc)) {
+    case "school": return intPanelWall("wall:school", "#708a7b", "#5c7366", "#88a293");
+    case "city_hall": return intPanelWall("wall:city", "#6e6977", "#5b5765", "#85808e");
+    case "hospital": return intPanelWall("wall:hospital", "#93aba4", "#7f9992", "#a9c0b9");
+    case "news": return intBrickWall("wall:news", "#7a554a", "#5e4037", "#8c6458");
+    default: return intPanelWall("wall:office", "#3f414c", "#33343d", "#545665");
+  }
+}
+
+export function interiorFloor(ctx, loc, x, y, w, h) {
+  const key = intLoc(loc);
+  intFill(ctx, `floor:${key}`, intFloorTile(key), x, y, w, h);
+}
+
+function iRug(ctx, x, y, w, h, base, border, inner) {
+  iRect(ctx, x, y, w, h, border);
+  iRect(ctx, x + 4, y + 4, w - 8, h - 8, base);
+  iRect(ctx, x + 10, y + 10, w - 20, h - 20, inner);
+  iRect(ctx, x + 13, y + 13, w - 26, 2, "rgba(255,255,255,.12)");
+  iRect(ctx, x + 13, y + h - 15, w - 26, 2, "rgba(0,0,0,.14)");
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x + 12, y + 12, w - 24, h - 24);
+  ctx.clip();
+  ctx.strokeStyle = "rgba(255,255,255,.08)";
+  ctx.lineWidth = 2;
+  for (let d = -h; d < w + h; d += 30) {
+    ctx.beginPath();
+    ctx.moveTo(x + d, y);
+    ctx.lineTo(x + d + h, y + h);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x + d, y + h);
+    ctx.lineTo(x + d + h, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export function interiorRug(ctx, loc, w, h) {
+  const key = intLoc(loc);
+  if (key === "office") iRug(ctx, w / 2 - 190, 360, 380, 170, "#6c3f3f", "#a97f54", "#7f4c4c");
+  else if (key === "city_hall") iRug(ctx, w / 2 - 80, 230, 160, 420, "#7d3f3a", "#c8a85b", "#8d4a44");
+  else if (key === "news") iRug(ctx, w / 2 - 130, 360, 260, 150, "#474b57", "#7d829c", "#555a6b");
+}
+
+export function interiorWall(ctx, loc, side, x, y, w, h) {
+  const key = intLoc(loc);
+  intFill(ctx, `wall:${key}`, intWallTile(key), x, y, w, h);
+  const trim = 8;
+  const style = INT_STYLE[key];
+  ctx.fillStyle = style.trim;
+  if (side === "top") {
+    ctx.fillRect(x, y + h - trim, w, trim);
+    ctx.fillStyle = "rgba(0,0,0,.22)";
+    ctx.fillRect(x, y + h, w, 6);
+  } else if (side === "bottom") {
+    ctx.fillRect(x, y, w, trim);
+    ctx.fillStyle = "rgba(0,0,0,.22)";
+    ctx.fillRect(x, y - 6, w, 6);
+  } else if (side === "left") {
+    ctx.fillRect(x + w - trim, y, trim, h);
+    ctx.fillStyle = "rgba(0,0,0,.22)";
+    ctx.fillRect(x + w, y, 6, h);
+  } else {
+    ctx.fillRect(x, y, trim, h);
+    ctx.fillStyle = "rgba(0,0,0,.22)";
+    ctx.fillRect(x - 6, y, 6, h);
+  }
+  ctx.fillStyle = "rgba(255,255,255,.12)";
+  if (side === "top") ctx.fillRect(x, y + h - trim, w, 1);
+  else if (side === "bottom") ctx.fillRect(x, y + trim - 1, w, 1);
+  else if (side === "left") ctx.fillRect(x + w - trim, y, 1, h);
+  else ctx.fillRect(x + trim - 1, y, 1, h);
+}
+
+// ---------- мелкие детали мебели ----------
+
+function iRect(ctx, x, y, w, h, color) {
+  if (w <= 0 || h <= 0) return;
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+
+function iFrame(ctx, x, y, w, h, fill, edge = INT.outline, t = 2) {
+  iRect(ctx, x, y, w, h, edge);
+  iRect(ctx, x + t, y + t, w - 2 * t, h - 2 * t, fill);
+}
+
+function iShadow(ctx, x, y, w, h) {
+  iRect(ctx, x + 5, y + h - 1, Math.max(0, w - 10), 5, "rgba(0,0,0,.16)");
+}
+
+function iPapers(ctx, x, y, w = 16, h = 11) {
+  iRect(ctx, x + 1, y + 1, w, h, INT.paperShade);
+  iRect(ctx, x, y, w, h, INT.paper);
+  iRect(ctx, x + 3, y + 3, w - 6, 1, "#8f8a7d");
+  iRect(ctx, x + 3, y + 5, w - 9, 1, "#a9a395");
+  iRect(ctx, x + 3, y + 7, w - 5, 1, "#a9a395");
+}
+
+function iMug(ctx, x, y) {
+  iRect(ctx, x, y, 7, 8, INT.outline);
+  iRect(ctx, x + 1, y + 1, 5, 6, "#c97b5a");
+  iRect(ctx, x + 5, y + 2, 3, 4, "#c97b5a");
+  iRect(ctx, x + 5, y + 3, 2, 2, INT.outline);
+}
+
+function iKeyboard(ctx, x, y) {
+  iRect(ctx, x, y, 24, 8, INT.outline);
+  iRect(ctx, x + 1, y + 1, 22, 6, "#cfcabf");
+  ctx.fillStyle = "#8f897c";
+  for (let r = 0; r < 2; r += 1) {
+    for (let c = 0; c < 8; c += 1) ctx.fillRect(x + 3 + c * 2, y + 2 + r * 2, 1, 1);
+  }
+}
+
+function iMonitor(ctx, x, y, w = 28, h = 20) {
+  iRect(ctx, x - 2, y - 2, w + 4, h + 4, INT.outline);
+  iRect(ctx, x, y, w, h, INT.screenDark);
+  iRect(ctx, x + 3, y + 3, w - 6, h - 6, INT.screen);
+  iRect(ctx, x + 3, y + 3, w - 6, 2, INT.screenLight);
+  iRect(ctx, x + w / 2 - 4, y + h, 8, 3, INT.metalDark);
+  iRect(ctx, x + w / 2 - 9, y + h + 3, 18, 2, INT.metal);
+}
+
+function iPhone(ctx, x, y) {
+  iRect(ctx, x, y, 10, 15, INT.outline);
+  iRect(ctx, x + 1, y + 1, 8, 10, "#333a3e");
+  iRect(ctx, x + 2, y + 2, 6, 3, INT.screenLight);
+  iRect(ctx, x + 3, y + 6, 1, 1, "#d8d2c0");
+  iRect(ctx, x + 5, y + 6, 1, 1, "#d8d2c0");
+  iRect(ctx, x + 7, y + 6, 1, 1, "#d8d2c0");
+  iRect(ctx, x + 2, y + 8, 6, 2, "#525a5e");
+}
+
+function iChair(ctx, x, y, w, h, back = "bottom", color = INT.fabric, backColor = INT.fabricDark) {
+  iShadow(ctx, x, y, w, h);
+  iRect(ctx, x, y, w, h, INT.outline);
+  iRect(ctx, x + 2, y + 2, w - 4, h - 4, color);
+  iRect(ctx, x + 4, y + 4, w - 8, 3, "rgba(255,255,255,.16)");
+  if (back === "top") iRect(ctx, x + 2, y - 1, w - 4, 5, backColor);
+  else iRect(ctx, x + 2, y + h - 4, w - 4, 5, backColor);
+}
+
+function iPlant(ctx, x, y, s = 38) {
+  iShadow(ctx, x, y, s, s);
+  iRect(ctx, x + s / 2 - 10, y + s - 14, 20, 14, INT.outline);
+  iRect(ctx, x + s / 2 - 8, y + s - 12, 16, 12, "#8d5b3e");
+  iRect(ctx, x + s / 2 - 8, y + s - 12, 16, 2, "#b07a52");
+  iRect(ctx, x + s / 2 - 3, y + 10, 6, s - 24, INT.greenDeep);
+  iRect(ctx, x + 6, y + 4, s - 12, s - 26, INT.greenDeep);
+  iRect(ctx, x + 2, y + 12, s - 4, s - 30, INT.green);
+  iRect(ctx, x + 10, y + 2, s - 20, 10, INT.green);
+  iRect(ctx, x + 12, y + 8, s - 24, 6, "#7ba36f");
+}
+
+// ---------- мебель ----------
+
+function drawDeskScene(ctx, x, y, w, h, opts = {}) {
+  const stations = Math.max(1, opts.stations ?? (w >= 210 ? 2 : 1));
+  const chairH = h >= 68 && opts.chair !== false ? 28 : 0;
+  const deskH = h - chairH;
+  iShadow(ctx, x, y, w, h);
+  iRect(ctx, x + 2, y + 2, w - 4, deskH - 2, INT.outline);
+  iRect(ctx, x + 4, y + 4, w - 8, deskH - 6, INT.wood);
+  iRect(ctx, x + 6, y + 6, w - 12, 3, INT.woodTop);
+  iRect(ctx, x + 4, y + deskH - 7, w - 8, 3, INT.woodDark);
+
+  const drawerW = Math.min(30, Math.max(20, w * 0.12));
+  iRect(ctx, x + 7, y + 11, drawerW, deskH - 22, INT.woodDark);
+  const half = (deskH - 26) / 2;
+  iRect(ctx, x + 9, y + 13, drawerW - 4, Math.max(4, half - 2), INT.wood);
+  iRect(ctx, x + 9, y + 17 + half, drawerW - 4, Math.max(4, half - 2), INT.wood);
+  iRect(ctx, x + 9 + drawerW / 2 - 4, y + 17, 8, 2, INT.metalLight);
+  iRect(ctx, x + 9 + drawerW / 2 - 4, y + 21 + half, 8, 2, INT.metalLight);
+
+  const areaX = x + 7 + drawerW + 8;
+  const areaW = w - (areaX - x) - 14;
+  const sw = areaW / stations;
+  for (let i = 0; i < stations; i += 1) {
+    const cx = areaX + sw * i + sw / 2;
+    const mw = Math.min(28, Math.max(20, sw - 26));
+    iMonitor(ctx, cx - mw / 2, y + 9, mw);
+    if (sw > 58) iKeyboard(ctx, cx - 12, y + deskH - 20);
+    if (sw > 82) {
+      iPapers(ctx, cx + 24, y + 12, 14, 10);
+      iMug(ctx, cx - 34, y + deskH - 20);
+    }
+    if (chairH) iChair(ctx, cx - 15, y + deskH - 4, 30, chairH, "bottom");
+  }
+}
+
+function iPrinter(ctx, x, y) {
+  iShadow(ctx, x, y, 58, 46);
+  iRect(ctx, x - 2, y - 2, 60, 46, INT.outline);
+  iRect(ctx, x, y, 56, 42, INT.metalDark);
+  iRect(ctx, x + 4, y + 4, 48, 10, "#242a2e");
+  iRect(ctx, x + 6, y + 6, 44, 6, INT.paper);
+  iRect(ctx, x + 6, y + 20, 28, 5, INT.metal);
+  iRect(ctx, x + 38, y + 20, 10, 5, INT.screenLight);
+  iRect(ctx, x + 14, y + 30, 24, 3, "#242a2e");
+  iRect(ctx, x + 16, y + 32, 20, 6, INT.paper);
+  iRect(ctx, x + 16, y + 38, 20, 2, INT.paperShade);
+}
+
+function drawPrinterStation(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  iRect(ctx, x + 4, y + 12, w - 8, h - 16, INT.outline);
+  iRect(ctx, x + 6, y + 14, w - 12, h - 22, INT.wood);
+  iRect(ctx, x + 8, y + 16, w - 16, 3, INT.woodTop);
+  const doorY = y + 46;
+  const doorH = Math.max(10, h - 56);
+  iRect(ctx, x + 12, doorY, (w - 34) / 2, doorH, INT.woodDark);
+  iRect(ctx, x + w / 2 + 5, doorY, (w - 34) / 2, doorH, INT.woodDark);
+  iRect(ctx, x + w / 2 - 4, doorY + 4, 7, 2, INT.metalLight);
+  // стеллаж для бумаги: сам принтер стоит отдельным интерактивным объектом
+  for (let i = 0; i < 3; i += 1) {
+    iPapers(ctx, x + 16 + i * 18, y + 20, 18, 13);
+    iRect(ctx, x + 16 + i * 18, y + 33, 18, 3, INT.paperShade);
+  }
+  iFrame(ctx, x + w - 52, y + 20, 38, 30, "#a87e52");
+  iRect(ctx, x + w - 48, y + 24, 30, 2, INT.paperShade);
+  iRect(ctx, x + w - 48, y + 30, 30, 2, INT.paperShade);
+  iRect(ctx, x + w - 48, y + 36, 22, 2, INT.paperShade);
+  iFrame(ctx, x + 18, y + 42, 54, 20, INT.metal, INT.outline, 2);
+  iRect(ctx, x + 22, y + 46, 46, 3, INT.metalDark);
+  iRect(ctx, x + 22, y + 51, 26, 7, "#383e43");
+  iRect(ctx, x + 52, y + 51, 12, 7, INT.screenLight);
+}
+
+function drawDirectorScene(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  iFrame(ctx, x + 8, y + 4, w - 76, 26, INT.wood, INT.outline, 2);
+  const colors = ["#b45d4e", "#5f8a5c", "#5b6f9a", "#c8a85b", "#8d5b3e", "#7e839d"];
+  for (let i = 0; i < 9; i += 1) {
+    iRect(ctx, x + 13 + i * ((w - 88) / 9), y + 8, Math.max(4, (w - 96) / 12), 16, colors[i % colors.length]);
+  }
+  iRect(ctx, x + 8, y + 29, w - 76, 2, INT.woodDark);
+  iPlant(ctx, x + w - 62, y + 2, 48);
+  drawDeskScene(ctx, x + 20, y + h - 80, w - 40, 80, { stations: 1 });
+}
+
+function iStudentDesk(ctx, x, y, w) {
+  iFrame(ctx, x, y, w, 24, INT.wood, INT.outline, 2);
+  iRect(ctx, x + 4, y + 3, w - 8, 2, INT.woodTop);
+  iPapers(ctx, x + 8, y + 7, 14, 10);
+  iRect(ctx, x + w - 18, y + 8, 9, 6, "#b45d4e");
+  iRect(ctx, x + w - 16, y + 9, 5, 1, INT.paper);
+  iChair(ctx, x + w / 2 - 10, y + 22, 20, 16, "bottom", "#9a6c46", INT.woodDark);
+}
+
+function drawClassroom(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  iFrame(ctx, x + 14, y + 4, w - 28, 22, "#28463c", INT.outline, 2);
+  iRect(ctx, x + 18, y + 8, w - 36, 2, "rgba(255,255,255,.18)");
+  iRect(ctx, x + 22, y + 13, 22, 1, "rgba(255,255,255,.35)");
+  iRect(ctx, x + 50, y + 17, 30, 1, "rgba(255,255,255,.22)");
+  const dw = (w - 34) / 2;
+  const rows = [y + 32, y + 74];
+  for (let r = 0; r < rows.length; r += 1) {
+    for (let c = 0; c < 2; c += 1) {
+      iStudentDesk(ctx, x + 12 + c * (dw + 10), rows[r], dw);
+    }
+  }
+}
+
+function drawReception(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  const cy = y + 12;
+  const ch = 50;
+  iRect(ctx, x + 18, cy, w - 36, ch, INT.outline);
+  iRect(ctx, x + 20, cy + 2, w - 40, ch - 18, INT.wood);
+  iRect(ctx, x + 22, cy + 4, w - 44, 4, INT.woodTop);
+  iRect(ctx, x + 22, cy + ch - 16, w - 44, 14, INT.woodDark);
+  iRect(ctx, x + w / 2 - 32, cy + ch - 13, 64, 2, INT.woodEdge);
+  iMonitor(ctx, x + w / 2 - 40, cy + 4, 26);
+  iPapers(ctx, x + w / 2 + 18, cy + 8, 16, 11);
+  iPhone(ctx, x + w / 2 - 78, cy + 8);
+  iChair(ctx, x + 42, y + h - 34, 30, 28, "top");
+  iChair(ctx, x + 94, y + h - 34, 30, 28, "top");
+  iPlant(ctx, x + w - 58, y + 8, 46);
+}
+
+function iFlag(ctx, x, y) {
+  iRect(ctx, x + 4, y, 2, 32, INT.metalDark);
+  iRect(ctx, x + 6, y + 1, 18, 5, INT.white);
+  iRect(ctx, x + 6, y + 6, 18, 5, "#5b6f9a");
+  iRect(ctx, x + 6, y + 11, 18, 5, "#a95a4c");
+  iRect(ctx, x + 1, y + 31, 10, 3, INT.metal);
+}
+
+function drawMeeting(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  iFlag(ctx, x + 16, y + 6);
+  iFlag(ctx, x + w - 32, y + 6);
+  const tx = x + 30;
+  const ty = y + 46;
+  const tw = w - 60;
+  const th = h - 82;
+  iFrame(ctx, tx, ty, tw, th, INT.wood, INT.outline, 2);
+  iRect(ctx, tx + 6, ty + 6, tw - 12, 3, INT.woodTop);
+  iRect(ctx, tx + 10, ty + th / 2 - 7, tw - 20, 14, "#8e3f3a");
+  iRect(ctx, tx + 10, ty + th / 2 - 7, tw - 20, 2, INT.gold);
+  iRect(ctx, tx + 10, ty + th / 2 + 5, tw - 20, 2, INT.gold);
+  for (let i = 0; i < 3; i += 1) {
+    const px = tx + 20 + i * ((tw - 50) / 3);
+    iPapers(ctx, px, ty + 8, 14, 9);
+    iRect(ctx, px + 24, ty + 12, 12, 5, INT.metalLight);
+    iRect(ctx, px + 27, ty + 9, 5, 3, INT.metalDark);
+  }
+  const cw = 28;
+  const gap = (tw - 3 * cw) / 4;
+  for (let i = 0; i < 3; i += 1) {
+    const cx = tx + gap + i * (cw + gap);
+    iChair(ctx, cx, y + 18, cw, 26, "top");
+    iChair(ctx, cx, ty + th + 2, cw, 26, "bottom");
+  }
+}
+
+function iHospitalBed(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  iRect(ctx, x + 4, y + 2, w - 8, h - 4, INT.outline);
+  iRect(ctx, x + 6, y + 4, w - 12, h - 8, "#d7dad6");
+  iRect(ctx, x + 4, y, w - 8, 8, INT.metalDark);
+  iRect(ctx, x + w / 2 - 18, y + 12, 36, 14, INT.white);
+  iRect(ctx, x + w / 2 - 14, y + 14, 28, 2, INT.paperShade);
+  iRect(ctx, x + 8, y + 38, w - 16, h - 48, INT.blue);
+  iRect(ctx, x + 8, y + 38, w - 16, 3, INT.blueLight);
+  iRect(ctx, x + 8, y + 41, w - 16, 2, INT.blueDeep);
+  iRect(ctx, x + 2, y + 16, 3, h - 28, INT.metal);
+  iRect(ctx, x + w - 5, y + 16, 3, h - 28, INT.metal);
+  iRect(ctx, x + w / 2 - 2, y + 54, 4, 12, INT.white);
+  iRect(ctx, x + w / 2 - 6, y + 58, 12, 4, INT.white);
+}
+
+function drawWard(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  const bw = (w - 54) / 2;
+  iHospitalBed(ctx, x + 18, y + 10, bw, h - 20);
+  iHospitalBed(ctx, x + w - 18 - bw, y + 10, bw, h - 20);
+  iRect(ctx, x + w / 2 - 2, y + 24, 3, h - 44, INT.metalLight);
+  iRect(ctx, x + w / 2 - 9, y + 26, 18, 12, INT.paper);
+  iRect(ctx, x + w / 2 - 7, y + 29, 14, 3, "#c9d3cf");
+  iRect(ctx, x + w / 2 - 8, y + h - 20, 18, 3, INT.metal);
+}
+
+function iShelfUnit(ctx, x, y, w, h, kind = "med") {
+  iFrame(ctx, x, y, w, h, "#3f4548", INT.outline, 2);
+  iRect(ctx, x + 3, y + 3, w - 6, h - 6, "#303639");
+  const rows = kind === "med" ? 4 : 3;
+  const cols = kind === "med" ? 4 : 7;
+  const rh = (h - 6) / rows;
+  const iw = (w - 10) / cols;
+  const colors = ["#c9d3cf", "#b45d4e", "#d8b45a", "#6c9c8f"];
+  for (let r = 0; r < rows; r += 1) {
+    const ry = y + 3 + r * rh;
+    iRect(ctx, x + 3, ry + rh - 2, w - 6, 2, INT.metal);
+    for (let c = 0; c < cols; c += 1) {
+      const ix = x + 5 + c * iw;
+      if (kind === "med") {
+        iRect(ctx, ix + 2, ry + 3, Math.max(3, iw - 4), rh - 8, colors[(r * cols + c) % colors.length]);
+        iRect(ctx, ix + 2, ry + 3, Math.max(3, iw - 4), 2, "rgba(255,255,255,.30)");
+      } else {
+        iRect(ctx, ix + 1, ry + 3, Math.max(3, iw - 2), rh - 7, "#d4c8a8");
+        iRect(ctx, ix + 1, ry + 3, 2, rh - 7, "#8f7b55");
+        iRect(ctx, ix + 3, ry + 5, Math.max(1, iw - 6), 1, "#a4906a");
+      }
+    }
+  }
+}
+
+function drawPharmacy(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  const sw = (w - 40) / 2;
+  iShelfUnit(ctx, x + 14, y + 10, sw, h - 20, "med");
+  iShelfUnit(ctx, x + w - 14 - sw, y + 10, sw, h - 20, "med");
+}
+
+function drawNewsroom(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  const gap = 10;
+  const dw = (w - 24 - gap * 2) / 3;
+  for (let i = 0; i < 3; i += 1) {
+    drawDeskScene(ctx, x + 12 + i * (dw + gap), y + 18, dw, 82, { stations: 1 });
+  }
+}
+
+function drawArchive(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  const gap = 10;
+  const sw = (w - 24 - gap * 2) / 3;
+  for (let i = 0; i < 3; i += 1) {
+    iShelfUnit(ctx, x + 12 + i * (sw + gap), y + 10, sw, h - 20, "archive");
+  }
+}
+
+function drawSofaBed(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  iFrame(ctx, x + 4, y + 4, w - 8, 26, INT.fabricDark, INT.outline, 2);
+  iFrame(ctx, x + 4, y + 30, w - 8, h - 38, INT.fabric, INT.outline, 2);
+  iRect(ctx, x + 2, y + 20, 14, h - 20, INT.fabricDark);
+  iRect(ctx, x + w - 16, y + 20, 14, h - 20, INT.fabricDark);
+  iRect(ctx, x + 20, y + 34, (w - 46) / 2, h - 46, INT.fabricLight);
+  iRect(ctx, x + w / 2 + 3, y + 34, (w - 46) / 2, h - 46, INT.fabricLight);
+  iRect(ctx, x + 24, y + 14, 30, 14, INT.paper);
+  iRect(ctx, x + w - 72, y + 40, 46, 22, INT.blue);
+  iRect(ctx, x + w - 72, y + 40, 46, 3, INT.blueLight);
+  iRect(ctx, x + w - 72, y + 60, 46, 2, INT.blueDeep);
+}
+
+function drawGenericFurniture(ctx, x, y, w, h) {
+  iShadow(ctx, x, y, w, h);
+  iFrame(ctx, x + 6, y + 8, w - 12, h - 14, INT.wood, INT.outline, 2);
+  iRect(ctx, x + 10, y + 12, w - 20, 3, INT.woodTop);
+  iFrame(ctx, x + w / 2 - 18, y + h / 2 - 12, 36, 26, "#a87e52");
+  iRect(ctx, x + w / 2 - 14, y + h / 2 - 8, 28, 2, INT.paperShade);
+  iRect(ctx, x + w / 2 - 14, y + h / 2 - 2, 28, 2, INT.paperShade);
+}
+
+export function furnitureScene(ctx, label, x, y, w, h) {
+  switch (String(label)) {
+    case "Стол": drawDeskScene(ctx, x, y, w, h); return;
+    case "Принтерная": drawPrinterStation(ctx, x, y, w, h); return;
+    case "Диван-кровать": drawSofaBed(ctx, x, y, w, h); return;
+    case "Класс 1":
+    case "Класс 2": drawClassroom(ctx, x, y, w, h); return;
+    case "Кабинет директора": drawDirectorScene(ctx, x, y, w, h); return;
+    case "Приёмная": drawReception(ctx, x, y, w, h); return;
+    case "Зал заседаний": drawMeeting(ctx, x, y, w, h); return;
+    case "Палата": drawWard(ctx, x, y, w, h); return;
+    case "Склад лекарств": drawPharmacy(ctx, x, y, w, h); return;
+    case "Отдел новостей": drawNewsroom(ctx, x, y, w, h); return;
+    case "Архив": drawArchive(ctx, x, y, w, h); return;
+    default: drawGenericFurniture(ctx, x, y, w, h);
+  }
+}
+
+// ---------- пропсы интерьеров ----------
+
+function propCanvas(key, w, h, paint) {
+  const k = `prop:int:${key}`;
+  const hit = _cache.get(k);
+  if (hit) return hit;
+  const cv = document.createElement("canvas");
+  cv.width = w;
+  cv.height = h;
+  paint(cv.getContext("2d"), w, h);
+  _cache.set(k, cv);
+  return cv;
+}
+
+function drawPaperProp(g, w, h) {
+  iRect(g, 4, 8, w - 8, h - 12, INT.outline);
+  iRect(g, 6, 6, w - 12, h - 14, INT.paper);
+  iRect(g, 10, 10, w - 20, 3, "#4b4b4b");
+  iRect(g, 10, 15, 10, 2, "#8f8a7d");
+  iRect(g, 22, 15, w - 32, 2, "#8f8a7d");
+  iRect(g, 10, 19, w - 20, 2, "#a9a395");
+  iRect(g, 10, 23, w - 26, 2, "#a9a395");
+  iRect(g, w - 16, 10, 6, 8, "#b45d4e");
+}
+
+function drawBedProp(g, w, h) {
+  iShadow(g, 4, 4, w - 8, h - 8);
+  iRect(g, 4, 4, w - 8, h - 8, INT.outline);
+  iRect(g, 6, 6, w - 12, h - 12, INT.wood);
+  iRect(g, 8, 8, w - 16, h - 16, INT.paper);
+  iRect(g, 8, 8, w - 16, 10, INT.woodDark);
+  iRect(g, w / 2 - 20, 22, 40, 18, INT.white);
+  iRect(g, w / 2 - 16, 25, 32, 3, INT.paperShade);
+  iRect(g, 10, 46, w - 20, h - 58, INT.blue);
+  iRect(g, 10, 46, w - 20, 4, INT.blueLight);
+  iRect(g, 10, 52, w - 20, 3, INT.blueDeep);
+  iRect(g, 4, 12, 3, h - 24, INT.woodDark);
+  iRect(g, w - 7, 12, 3, h - 24, INT.woodDark);
+}
+
+function drawBoardProp(g, w, h) {
+  iFrame(g, 4, 4, w - 8, h - 8, INT.cork, INT.outline, 3);
+  iRect(g, 8, 8, w - 16, h - 16, "#8e6744");
+  const pins = ["#f1ecdf", "#f1ecdf", "#d8cfa8"];
+  for (let i = 0; i < 3; i += 1) {
+    const x = 14 + i * ((w - 34) / 3);
+    iRect(g, x, 14, 14, 18, pins[i]);
+    iRect(g, x + 2, 17, 10, 1, "#8f8a7d");
+    iRect(g, x + 2, 20, 8, 1, "#a9a395");
+    iRect(g, x + 2, 23, 10, 1, "#a9a395");
+    iRect(g, x + 6, 11, 3, 3, "#b45d4e");
+  }
+  iRect(g, 12, h - 14, w - 24, 2, INT.woodDark);
+}
+
+function drawCouncilProp(g, w, h) {
+  iFrame(g, 4, 2, w - 8, h - 6, INT.woodDark, INT.outline, 3);
+  iRect(g, 8, 6, (w - 22) / 2, h - 14, INT.wood);
+  iRect(g, w / 2 + 3, 6, (w - 22) / 2, h - 14, INT.wood);
+  iRect(g, 12, 10, (w - 30) / 2, h - 22, INT.woodDark);
+  iRect(g, w / 2 + 7, 10, (w - 30) / 2, h - 22, INT.woodDark);
+  iRect(g, w / 2 - 2, h / 2 - 1, 4, 10, INT.gold);
+  iRect(g, w / 2 - 9, h / 2 - 2, 7, 2, INT.gold);
+  iRect(g, w / 2 + 2, h / 2 - 2, 7, 2, INT.gold);
+  iRect(g, w / 2 - 18, 8, 36, 8, INT.woodTop);
+  iRect(g, w / 2 - 12, 10, 24, 2, INT.woodEdge);
+}
+
+function drawCabinetProp(g, w, h) {
+  iFrame(g, 4, 2, w - 8, h - 4, "#70797d", INT.outline, 3);
+  iRect(g, 8, 6, w - 16, h - 12, "#a9c7c9");
+  for (let r = 0; r < 3; r += 1) {
+    const y = 10 + r * ((h - 20) / 3);
+    iRect(g, 8, y + (h - 20) / 3 - 2, w - 16, 2, "#70797d");
+    const colors = ["#c9d3cf", "#b45d4e", "#d8b45a", "#6c9c8f"];
+    for (let c = 0; c < 4; c += 1) {
+      iRect(g, 12 + c * ((w - 26) / 4), y + 2, (w - 30) / 4, (h - 20) / 3 - 6, colors[(r + c) % colors.length]);
+    }
+  }
+  iRect(g, w / 2 - 12, 4, 24, 10, INT.white);
+  iRect(g, w / 2 - 2, 6, 4, 6, "#b45d4e");
+  iRect(g, w / 2 - 6, 7, 12, 2, "#b45d4e");
+}
+
+function drawArchiveProp(g, w, h) {
+  iFrame(g, 4, 4, w - 8, h - 8, "#8e6744", INT.outline, 3);
+  iRect(g, 8, 8, w - 16, h - 16, "#5f4630");
+  iRect(g, 10, 10, w - 20, 5, INT.paperShade);
+  iRect(g, 10, 17, w - 20, 4, INT.paper);
+  iRect(g, 10, 23, w - 20, 3, INT.paperShade);
+  iRect(g, 10, 28, w - 20, 4, INT.paper);
+  iRect(g, 10, 34, w - 20, 2, "#8f8a7d");
+  iRect(g, 10, h - 16, w - 20, 6, "#b45d4e");
+  iRect(g, 10, h - 16, w - 20, 2, "#cf7b6e");
+}
+
+function drawExitProp(g, w, h) {
+  iRect(g, 4, 2, w - 8, h - 6, "#2e3338");
+  iRect(g, 7, 5, w - 14, h - 12, "#474d55");
+  iRect(g, 10, h - 12, w - 20, 2, "#5b626a");
+  iRect(g, w / 2 - 2, 7, 4, 9, "#e0d9c6");
+  iRect(g, w / 2 - 7, 14, 14, 3, "#e0d9c6");
+  iRect(g, w / 2 - 4, 17, 8, 3, "#e0d9c6");
+}
+
+function drawGenericProp(g, w, h) {
+  iShadow(g, 4, 6, w - 8, h - 10);
+  iFrame(g, 4, 4, w - 8, h - 10, INT.wood, INT.outline, 2);
+  iRect(g, 8, 8, w - 16, 3, INT.woodTop);
+  iRect(g, 10, 14, w - 20, 2, INT.paperShade);
+  iRect(g, 10, 20, w - 24, 2, INT.paperShade);
+}
+
+export function propSprite(p) {
+  const kind = String(p.kind ?? "flavor");
+  const id = String(p.id ?? "");
+  const label = String(p.label ?? "");
+  switch (kind) {
+    case "exit": return propCanvas("exit", 72, 30, drawExitProp);
+    case "printer": return propCanvas("printer", 58, 50, (g) => iPrinter(g, 1, 2));
+    case "paper": return propCanvas("paper", 54, 34, drawPaperProp);
+    case "bed": return propCanvas("bed", 76, 108, drawBedProp);
+    case "info_board": return propCanvas("board", 88, 58, drawBoardProp);
+    case "flavor": {
+      if (id.includes("council") || label.includes("Двери")) return propCanvas("council", 76, 76, drawCouncilProp);
+      if (id.includes("cabinet") || label.includes("лекарств")) return propCanvas("cabinet", 76, 96, drawCabinetProp);
+      if (id.includes("archive") || label.includes("Подшивка")) return propCanvas("archive", 74, 74, drawArchiveProp);
+      return propCanvas(`flavor:${id}`, 50, 50, drawGenericProp);
+    }
+    default: return propCanvas(`flavor:${id}:${kind}`, 50, 50, drawGenericProp);
+  }
 }
