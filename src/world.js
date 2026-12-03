@@ -439,7 +439,7 @@ export class World {
     this.groundFns.push((ctx) => Tex.interiorFloor(ctx, loc, 0, 0, sz[0], sz[1]));
     this.groundFns.push((ctx) => Tex.interiorRug(ctx, loc, sz[0], sz[1]));
     this._wallsInterior(sz[0], sz[1], loc);
-    this._label(String(this.conf.name ?? loc), 30, 16, 24);
+    this._label(String(this.conf.name ?? loc), 10, 48, 20);
     for (const o of this.conf.obstacles ?? []) this._furniture(o);
     for (const p of this.conf.props ?? []) this._prop(p);
     this._spawnNpcsInterior();
@@ -1099,8 +1099,18 @@ export class World {
     ctx.fillStyle = "rgb(13,18,13)";
     ctx.fillRect(0, 0, vw, vh);
     ctx.imageSmoothingEnabled = false;
-    const camX = Math.round(this.cam.x - vw / 2);
-    const camY = Math.round(this.cam.y - vh / 2);
+    let camX = Math.round(this.cam.x - vw / 2);
+    let camY = Math.round(this.cam.y - vh / 2);
+    // В помещениях комната целиком помещается в кадр: центрируем её, чтобы
+    // мебель и пропсы были видны сразу, а не прятались за краем экрана.
+    if (this.mode === "interior" && !this.editorActive) {
+      const w = this.worldSize.w;
+      const h = this.worldSize.h;
+      if (w <= vw) camX = Math.round((w - vw) / 2);
+      else camX = Math.round(Math.min(Math.max(camX, -40), w + 40 - vw));
+      if (h <= vh) camY = Math.round((h - vh) / 2);
+      else camY = Math.round(Math.min(Math.max(camY, -40), h + 40 - vh));
+    }
     ctx.save();
     ctx.translate(-camX, -camY);
 
