@@ -322,6 +322,8 @@ html, body {
 .ph-map .map-marker:focus circle { stroke: #fff; }
 .ph-map .map-marker.sel circle { stroke: #ffd54a; stroke-width: 18; }
 .ph-map .map-marker.current circle { stroke: #ffe27a; stroke-width: 20; }
+.ph-map .map-plan-target circle { fill: rgba(255,213,74,.16); stroke: #ffd54a; stroke-width: 12; stroke-dasharray: 34 22; }
+.ph-map .map-plan-target text { pointer-events: none; dominant-baseline: central; }
 .ph-map .map-player-ring { fill: rgba(255,213,74,.22); stroke: #ffd54a; stroke-width: 6; }
 .ph-map .map-player { fill: #ffd54a; stroke: #201a05; stroke-width: 8; }
 .ph-legend { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; font-size: 16px; color: #c9c9d4; }
@@ -349,6 +351,27 @@ html, body {
 .ph-topicrow .ph-meter-row { flex: 1 1 240px; }
 .ph-deadline { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
 .ph-deadline-name { font-size: 17px; }
+.ph-plan-hero { border-color: rgba(255,213,74,.45); }
+.ph-now { border-color: rgba(255,213,74,.65); background: rgba(255,213,74,.10); }
+.ph-timeline { display: flex; flex-direction: column; gap: 6px; }
+.ph-step {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; align-items: start;
+  padding: 8px; border-radius: 9px; background: rgba(255,255,255,.035);
+  border: 1px solid rgba(255,255,255,.10);
+}
+.ph-step.done { opacity: .72; }
+.ph-step.current { border-color: #ffd54a; background: rgba(255,213,74,.10); box-shadow: inset 0 0 0 1px rgba(255,213,74,.25); }
+.ph-step-marker {
+  width: 34px; height: 34px; border-radius: 999px; display: flex; align-items: center; justify-content: center;
+  font-size: 16px; font-weight: 700; color: #d8d8e2; background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.2);
+}
+.ph-step.done .ph-step-marker { color: #a8e6a1; background: rgba(80,160,80,.22); border-color: rgba(110,200,110,.5); }
+.ph-step.current .ph-step-marker { color: #201a05; background: #ffd54a; border-color: #ffd54a; }
+.ph-step-body { min-width: 0; }
+.ph-step-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+.ph-step-head b { font-size: 16px; }
+.ph-step .ph-chips { margin-top: 3px; }
 @media (max-width: 700px) {
   .ph-mapgrid { grid-template-columns: 1fr; }
   .ph-stats { grid-template-columns: 1fr 1fr; }

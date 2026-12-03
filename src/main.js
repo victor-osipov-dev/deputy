@@ -7,7 +7,7 @@ import { Editor } from "./editor.js";
 import { loadAtlas, loadUrban, clearTexCache } from "./tex.js";
 import { setupIsolatedSave, applyScene, installSceneUI } from "./test_scenes.js";
 
-const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "city", "interiors"];
+const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies", "city", "interiors"];
 
 // DEV: ошибки видимы на скриншотах без консоли.
 window.addEventListener("error", (e) => {
@@ -147,7 +147,7 @@ async function main() {
   // DEV/скриншоты: ?phone=map|notes|promises|summary|paper — сразу открыть телефон.
   const qphone = qs.get("phone");
   if (qphone) {
-    const allowed = ["map", "notes", "promises", "summary", "paper"];
+    const allowed = ["map", "plan", "notes", "promises", "summary", "paper"];
     ui.phoneTab = allowed.includes(qphone) ? qphone : "map";
     if (qs.get("pview") === "available") ui.promisesView = "available";
     if (qs.get("nfilter")) ui.notesFilter = qs.get("nfilter");

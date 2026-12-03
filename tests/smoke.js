@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper"];
+const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies"];
 const D = {};
 for (const f of DATA_FILES) D[f] = JSON.parse(readFileSync(join(here, "../data", `${f}.json`), "utf8"));
 
@@ -136,6 +136,19 @@ gs.unlocked.printing = false;
 gs.saveGame();
 gs.loadGame();
 check("старый сейв включает принтер", gs.isUnlocked("printing"));
+
+// --- стратегии из информации ---
+const gp = new GameState(D);
+gp.resetRun();
+const planNotes = gp.gainInfo("hospital_meds", "doctor_elena");
+check("инфа сразу предлагает план", planNotes.some((n) => n.includes("Новый план")));
+check("план открылся по информации", String(gp.strategy) === "quick");
+check("HUD ведёт по плану", String(gp.currentObjective().id ?? "").startsWith("plan:quick"));
+check("первый шаг плана — лекарства", String(gp.currentObjective().title ?? "").includes("Лекарства"));
+gp.saveGame();
+gp.strategy = "";
+gp.loadGame();
+check("план сохраняется", String(gp.strategy) === "quick");
 
 // --- выборы: дешёвый спидран проигрывает ---
 const gw = new GameState(D);

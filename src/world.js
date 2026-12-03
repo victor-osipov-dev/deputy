@@ -1113,11 +1113,11 @@ export class World {
       this._drawPerson(c, tex, p.x, p.y - 34 + (p.bounce ?? 0), 3.0);
     } });
 
-    // Маркер текущей цели (только во время обучения): мигающий указатель над объектом.
+    // Маркер текущей цели: во время обучения — всегда, после — для выбранного плана.
     let temp = 1;
     const marker = this.game.objectiveMarker?.();
-    if (!this.editorActive && marker && marker.map === this.mapId
-        && !this.game.tut.done && !this.game.tut.skipped) {
+    const showMarker = !!marker && (marker.plan || (!this.game.tut.done && !this.game.tut.skipped));
+    if (!this.editorActive && marker && marker.map === this.mapId && showMarker) {
       temp += 1;
       this.ylist.push({ y: marker.y, draw: (c) => {
         const t = performance.now();

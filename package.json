@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node serve.js 8137",
-    "test": "node tests/smoke.js"
+    "test": "node tests/smoke.js",
+    "bot": "node tests/bot.js"
   }
 }

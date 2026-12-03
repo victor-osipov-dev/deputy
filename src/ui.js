@@ -212,8 +212,9 @@ export class UI {
   }
 
   canHand() {
+    const hasPromises = this.game.promises.some((p) => ["promised", "progress", "completed"].includes(p.status));
     return this.game.isUnlocked("campaigning") && this.game.leaflets >= 50
-      && this.game.activePromises().length > 0 && this.game.minutesLeft() >= 60;
+      && hasPromises && this.game.minutesLeft() >= 60;
   }
 
   onHand() {
@@ -321,6 +322,15 @@ export class UI {
     return `${n} дней`;
   }
 
+  dayRangeText(range) {
+    if (!Array.isArray(range) || range.length === 0) return "";
+    const a = Number(range[0]);
+    const b = Number(range[1] ?? range[0]);
+    if (!a) return "";
+    if (!b || a === b) return `день ${a}`;
+    return `дни ${a}–${b}`;
+  }
+
   buildPhone() {
     this.modal("phone", 780, (m) => {
       const head = this.el("div", "ph-head");
@@ -356,6 +366,7 @@ export class UI {
     const g = this.game;
     return [
       { id: "map", label: "🗺 Карта", locked: false },
+      { id: "plan", label: "🧭 План", locked: false, dot: g.hasStrategyNews() },
       { id: "notes", label: "📓 Блокнот", locked: !g.isUnlocked("notebook"), badge: g.isUnlocked("notebook") ? g.infoCollected.length : 0 },
       { id: "promises", label: "📝 Обещания", locked: !g.isUnlocked("promises"), badge: g.isUnlocked("promises") ? g.activePromises().length : 0 },
       { id: "summary", label: "📊 Сводка", locked: false },
@@ -365,6 +376,7 @@ export class UI {
 
   drawPhone(resetScroll = true) {
     const m = this.modals.phone;
+    if (this.phoneTab === "plan") this.game.markStrategyNewsSeen();
     const tabs = this.phoneTabs();
     const valid = tabs.some((t) => t.id === this.phoneTab && !t.locked);
     if (!valid) this.phoneTab = "map";
@@ -386,6 +398,7 @@ export class UI {
     }
 
     if (this.phoneTab === "map") this.phoneMap();
+    else if (this.phoneTab === "plan") this.phonePlan();
     else if (this.phoneTab === "notes") this.phoneNotes();
     else if (this.phoneTab === "promises") this.phonePromises();
     else if (this.phoneTab === "summary") this.phoneSummary();
@@ -431,6 +444,9 @@ export class UI {
     this.legend(legend, "#3a3f52", "дорога");
     this.legend(legend, "#b89a6a", "площадь");
     this.legend(legend, "#c9c0a2", "здание");
+    const planStep = g.strategyNextStep?.();
+    const planTarget = planStep ? g.strategyStepTarget?.(planStep) : null;
+    if (planTarget?.map === "city") this.legend(legend, "#ffd54a", "цель плана");
     mapCol.appendChild(legend);
     if (g.currentLocation === "city") this.chip(mapCol, "📍 Ты на улицах", "gold");
     const bus = this.el("div", "ph-muted");
@@ -481,6 +497,182 @@ export class UI {
     }
     grid.appendChild(list);
     b.appendChild(grid);
+  }
+
+  phonePlan() {
+    const b = this.modals.phone.bodyEl;
+    const g = this.game;
+    const plans = g.availableStrategies();
+
+    if (!plans.length) {
+      const empty = this.el("div", "ph-empty");
+      empty.textContent = "План недели появится здесь, когда соберёшь первые сведения. Поговори с врачом, учителем, водителем или жителями района.";
+      b.appendChild(empty);
+      return;
+    }
+
+    let selected = g.selectedStrategy();
+    if (!selected.id) {
+      selected = plans[0];
+      g.strategy = String(selected.id);
+      g.stateChanged();
+    }
+    const steps = g.strategySteps(selected);
+    const done = steps.filter((s) => s.done).length;
+    const next = g.strategyNextStep(selected);
+
+    if (plans.length > 1) {
+      const seg = this.el("div", "ph-seg");
+      for (const p of plans) {
+        const btn = this.el("button", "ph-seg-btn" + (String(p.id) === String(selected.id) ? " is-active" : ""), `${p.icon ?? "🧭"} ${p.title}`);
+        btn.type = "button";
+        btn.title = p.subtitle ?? "";
+        btn.addEventListener("click", () => {
+          this.toast(g.selectStrategy(p.id));
+          this.drawPhone(false);
+        });
+        seg.appendChild(btn);
+      }
+      b.appendChild(seg);
+    }
+
+    const hero = this.el("div", "ph-card ph-plan-hero current");
+    const head = this.el("div", "ph-card-head");
+    head.appendChild(this.el("span", "ph-loc-icon", selected.icon ?? "🧭"));
+    head.appendChild(this.el("b", "", selected.title ?? "План"));
+    this.chip(head, `✓ ${done}/${steps.length}`, done === steps.length ? "ok" : "gold", "Выполнено шагов");
+    hero.appendChild(head);
+    hero.appendChild(this.el("div", "ph-desc", selected.why ?? selected.subtitle ?? ""));
+    const basisList = Array.isArray(selected.basis)
+      ? selected.basis
+      : Object.entries(selected.basis ?? {})
+        .filter(([iid]) => g.infoCollected.includes(String(iid)))
+        .map(([, text]) => text);
+    if (basisList.length) {
+      const basis = this.el("div", "ph-chips");
+      for (const x of basisList) this.chip(basis, "🧠 " + x, "", "Из собранных сведений");
+      hero.appendChild(basis);
+    }
+    const track = this.el("div", "ph-meter");
+    const fill = this.el("div", `ph-meter-fill ${this.supportCls(steps.length ? (done / steps.length) * 100 : 0)}`);
+    fill.style.width = `${steps.length ? Math.round((done / steps.length) * 100) : 0}%`;
+    track.appendChild(fill);
+    hero.appendChild(track);
+    b.appendChild(hero);
+
+    if (next) {
+      const card = this.el("div", "ph-card ph-now");
+      const nowHead = this.el("div", "ph-card-head");
+      nowHead.appendChild(this.el("span", "ph-loc-icon", next.icon ?? "➤"));
+      nowHead.appendChild(this.el("b", "", "Сейчас: " + (next.title ?? "")));
+      this.chip(nowHead, this.dayRangeText(next.day), "gold");
+      if (next.late) this.chip(nowHead, "⚠ позже плана", "warn");
+      card.appendChild(nowHead);
+      card.appendChild(this.el("div", "ph-desc", g.strategyStepHint(next)));
+
+      const meta = this.el("div", "ph-chips");
+      const p = next.promise ? g.promiseByTemplate(next.promise) : null;
+      if (next.promise) {
+        const t = g.templateById(String(next.promise));
+        if (p) {
+          if (p.status === "completed") this.chip(meta, "✅ выполнено", "ok");
+          else if (p.status === "broken") this.chip(meta, "❌ сорвано", "bad");
+          else {
+            this.chip(meta, `💶 ${g.promiseCost(p)}€`);
+            this.chip(meta, `⏱ ${p.ftime ?? 0} мин`);
+            this.chip(meta, `⏳ до дня ${p.deadline}`, p.deadline - g.day <= 1 ? "bad" : "warn");
+            if (next.blocked) this.chip(meta, "⛔ " + next.blocked, "bad");
+          }
+        } else if (next.unlocked) {
+          this.chip(meta, "📝 можно взять", "gold");
+          this.chip(meta, `💶 ${t.cost ?? 0}€`);
+          this.chip(meta, `⏱ ${t.time_cost ?? 0} мин`);
+        } else {
+          this.chip(meta, "🔒 сначала разговор", "warn");
+        }
+      }
+      if (next.printed) {
+        this.chip(meta, `🖨 ${next.printed} листовок`);
+        this.chip(meta, `📄 у тебя ${g.leaflets}`);
+      }
+      if (next.distributed) {
+        this.chip(meta, `📨 ${next.distributed} листовок`);
+        this.chip(meta, `📄 у тебя ${g.leaflets}`, g.leaflets < 100 ? "warn" : "");
+      }
+      if (next.info) this.chip(meta, "📓 подтвердить факт");
+      if (next.flag) this.chip(meta, "🤝 нужна поддержка");
+      if (meta.children.length) card.appendChild(meta);
+
+      const actions = this.el("div", "ph-chips");
+      if (next.promise && (!p && next.unlocked || p && p.status === "broken")) {
+        const take = this.el("button", "ph-seg-btn is-active", p && p.status === "broken" ? "📝 Дать заново" : "📝 Взять обещание");
+        take.type = "button";
+        take.addEventListener("click", () => this.takeFromPlan(String(next.promise)));
+        actions.appendChild(take);
+      } else if (next.promise && p && (p.status === "promised" || p.status === "progress")) {
+        const doIt = this.el("button", "ph-seg-btn is-active", "✅ Выполнить");
+        doIt.type = "button";
+        doIt.disabled = !!next.blocked;
+        if (next.blocked) doIt.title = next.blocked;
+        doIt.addEventListener("click", () => this.onFulfill(String(p.uid)));
+        actions.appendChild(doIt);
+      }
+      if (next.distributed) {
+        const mapBtn = this.el("button", "ph-seg-btn", "📨 Открыть карту");
+        mapBtn.type = "button";
+        mapBtn.addEventListener("click", () => this.onPhoneTab("map"));
+        actions.appendChild(mapBtn);
+      }
+      const go = this.el("button", "ph-seg-btn", "📍 Закрыть и идти");
+      go.type = "button";
+      go.addEventListener("click", () => { this.modals.phone.dim.style.display = "none"; });
+      actions.appendChild(go);
+      card.appendChild(actions);
+      b.appendChild(card);
+    } else {
+      const doneCard = this.el("div", "ph-card ph-now");
+      doneCard.appendChild(this.el("div", "ph-paper-h", "✅ План выполнен"));
+      doneCard.appendChild(this.el("div", "ph-desc", "Проверь дедлайны и иди спать до выборов. Если есть деньги и время — можно взять ещё одно обещание."));
+      b.appendChild(doneCard);
+    }
+
+    this.section(b, "🗓 Маршрут", `${done} из ${steps.length}`);
+    const timeline = this.el("div", "ph-timeline");
+    for (const s of steps) {
+      const current = next && s.index === next.index;
+      const row = this.el("div", `ph-step ${s.done ? "done" : current ? "current" : "todo"}`);
+      row.appendChild(this.el("div", "ph-step-marker", s.done ? "✓" : current ? "▶" : String(s.index + 1)));
+      const body = this.el("div", "ph-step-body");
+      const line = this.el("div", "ph-step-head");
+      line.appendChild(this.el("b", "", `${s.icon ?? "•"} ${s.title ?? ""}`));
+      this.chip(line, this.dayRangeText(s.day) + (s.late ? " ⚠" : ""), current ? "gold" : s.late ? "warn" : "");
+      body.appendChild(line);
+
+      const meta = this.el("div", "ph-chips");
+      if (s.promise) {
+        const t = g.templateById(String(s.promise));
+        const p = g.promiseByTemplate(s.promise);
+        if (t.title) {
+          this.chip(meta, `💶 ${t.cost ?? 0}€`);
+          this.chip(meta, `⏱ ${t.time_cost ?? 0} мин`);
+        }
+        if (p && p.status === "completed") this.chip(meta, "✅ выполнено", "ok");
+        else if (p && p.status === "broken") this.chip(meta, "❌ сорвано", "bad");
+        else if (p) this.chip(meta, "📝 взято", "gold");
+        else if (s.unlocked) this.chip(meta, "📝 можно взять", "");
+        else this.chip(meta, "🔒 разговор", "warn");
+      }
+      if (s.printed) this.chip(meta, "🖨 100 листовок");
+      if (s.distributed) this.chip(meta, "📨 раздать 100");
+      if (s.info) this.chip(meta, "📓 подтвердить");
+      if (s.flag) this.chip(meta, "🤝 поддержка");
+      if (meta.children.length) body.appendChild(meta);
+
+      row.appendChild(body);
+      timeline.appendChild(row);
+    }
+    b.appendChild(timeline);
+    b.appendChild(this.el("div", "ph-muted", "План можно сменить в любой момент. Галочки ставятся сами, подробная подсказка — в карточке «Сейчас»."));
   }
 
   legend(parent, color, text) {
@@ -576,6 +768,23 @@ export class UI {
       group.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
       });
+      svg.appendChild(group);
+    }
+
+    const planStep = this.game.strategyNextStep?.();
+    const target = planStep ? this.game.strategyStepTarget?.(planStep) : null;
+    if (target && target.map === "city") {
+      const group = document.createElementNS(NS, "g");
+      group.setAttribute("class", "map-plan-target");
+      const ring = document.createElementNS(NS, "circle");
+      ring.setAttribute("cx", target.x); ring.setAttribute("cy", target.y); ring.setAttribute("r", 150);
+      const dot = document.createElementNS(NS, "text");
+      dot.setAttribute("x", target.x); dot.setAttribute("y", target.y);
+      dot.setAttribute("text-anchor", "middle"); dot.setAttribute("font-size", 150);
+      dot.textContent = "🎯";
+      const title = document.createElementNS(NS, "title");
+      title.textContent = "Цель плана: " + String(target.label ?? "");
+      group.append(ring, dot, title);
       svg.appendChild(group);
     }
 
@@ -812,6 +1021,15 @@ export class UI {
     }
   }
 
+  takeFromPlan(tid) {
+    this.toast(this.game.makePromise(String(tid)));
+    this.drainUnlocksToasts();
+    const closePhone = this.game.justSlept || this.game.gameOver;
+    if (closePhone) this.modals.phone.dim.style.display = "none";
+    this.world._afterAction("");
+    if (!closePhone) this.drawPhone(false);
+  }
+
   onFulfill(uid) {
     this.toast(this.game.fulfillPromise(uid));
     this.drainUnlocksToasts();
@@ -1013,6 +1231,28 @@ export class UI {
         if (e.desc) card.appendChild(this.el("div", "ph-desc", e.desc));
         b.appendChild(card);
       }
+    }
+
+    const plan = this.game.selectedStrategy();
+    if (plan.id) {
+      const steps = this.game.strategySteps(plan);
+      const done = steps.filter((s) => s.done).length;
+      const next = this.game.strategyNextStep(plan);
+      this.section(b, "🧭 План", `${done} из ${steps.length}`);
+      const card = this.el("div", "ph-card");
+      const head = this.el("div", "ph-card-head");
+      head.appendChild(this.el("span", "ph-loc-icon", plan.icon ?? "🧭"));
+      head.appendChild(this.el("b", "", plan.title ?? "План"));
+      this.chip(head, `${done}/${steps.length}`, done === steps.length ? "ok" : "gold");
+      if (next?.late) this.chip(head, "⚠ позже плана", "warn");
+      card.appendChild(head);
+      if (next) {
+        card.appendChild(this.el("div", "ph-desc", `Следующий шаг: ${next.title ?? ""} (${this.dayRangeText(next.day)}).`));
+        card.appendChild(this.el("div", "ph-muted", this.game.strategyHudHint(next)));
+      } else {
+        card.appendChild(this.el("div", "ph-desc", "План выполнен — проверь дедлайны и иди на выборы."));
+      }
+      b.appendChild(card);
     }
 
     if (notes.length) {

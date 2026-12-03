@@ -207,8 +207,47 @@ export const SCENES = {
     ],
   },
 
+  plan: {
+    title: "6. План и подсказки",
+    goal: "Проверить вкладку План: выбор стратегии, маршрут по дням, кнопки «Взять обещание» и «Выполнить».",
+    checks: [
+      "📱 → План: выбран «Быстрые дела», видна карточка «Сейчас» и маршрут из 6 шагов.",
+      "Шаг «Лекарства» уже активен: нажми «✅ Выполнить» (700€, 45 мин) и проверь, что он стал ✓.",
+      "У шага «Освещение перехода» нажми «📝 Взять обещание», затем «✅ Выполнить» — шаг закроется.",
+      "Смени план на «Школа и автобусы» или «Парк для семей»: шаги, дни и подсказки перестроятся.",
+      "Закрой телефон: HUD-цель и стрелка в городе ведут к текущему шагу плана.",
+    ],
+    map: "office",
+    pos: { x: 550, y: 480 },
+    setup(g) {
+      setClock(g, 2, 10 * 60);
+      g.money = 3500;
+      giveInfo(g, "hospital_meds", "doctor_elena", 1);
+      giveInfo(g, "roads_dark", "activist", 1);
+      giveInfo(g, "school_staff_shortage", "teacher_anna", 1);
+      giveInfo(g, "transport_buses", "driver_sergey", 1);
+      giveInfo(g, "park_conflict", "activist", 1);
+      g.noteDialogueShown(g.dialogueById("dlg_doctor"));
+      g.noteDialogueShown(g.dialogueById("dlg_residents"));
+      g.noteDialogueShown(g.dialogueById("dlg_journalist"));
+      g.noteDialogueShown(g.dialogueById("dlg_anna"));
+      g.noteDialogueShown(g.dialogueById("dlg_principal"));
+      g.noteDialogueShown(g.dialogueById("dlg_driver"));
+      g.noteDialogueShown(g.dialogueById("dlg_kol"));
+      addPromise(g, "p_hospital_meds", { memory: 50, visibility: 20 });
+      g.visited = ["office", "hospital", "district", "city", "school"];
+      g.stateChanged();
+    },
+    actions: [
+      { label: "🧭 План", phone: "plan" },
+      { label: "📝 Обещания", phone: "promises" },
+      { label: "🏥 Медпункт", map: "hospital", pos: { x: 350, y: 460 } },
+      { label: "🏠 Район", map: "city", pos: { x: 2100, y: 1060 } },
+    ],
+  },
+
   election: {
-    title: "6. Выборы: победа / поражение",
+    title: "7. Выборы: победа / поражение",
     goal: "Проверить финальный экран и учёт выполненных/нарушенных обещаний, прогнозов и поддержки.",
     checks: [
       "E у кровати (день 7, 19:30): экран выборов с итогами и текстом победы.",
@@ -273,6 +312,7 @@ function snapshot(game, world, scene) {
   ];
   const mechs = Object.keys(g.unlocked).filter((k) => g.unlocked[k]);
   lines.push(`открыто: ${mechs.join(" ") || "—"}`);
+  lines.push(`план: ${g.selectedStrategy().title ?? "—"} · шаг: ${g.strategyNextStep()?.title ?? "—"}`);
   lines.push(`флаги: ${Object.keys(g.flags).join(" ") || "—"}`);
   for (const p of g.activePromises().slice(0, 6)) {
     lines.push(`• ${p.title}: ${p.status}, до ${p.deadline}, память ${p.memory ?? 50}, изв. ${p.visibility ?? 20}, ${p.cost}€`);

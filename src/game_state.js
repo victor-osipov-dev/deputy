@@ -274,6 +274,7 @@ export class GameState {
     if (!inf.id && !inf.text) return out;
     const sid = String(iid);
     const topic = String(inf.topic ?? "");
+    const plansBefore = new Set(this.availableStrategies().map((p) => String(p.id)));
     if (!this.infoCollected.includes(sid)) {
       this.infoCollected.push(sid);
       this.infoSource[sid] = npcId;
@@ -290,6 +291,12 @@ export class GameState {
       this.confirmTopic(topic, npcId);
       if (this.infoCollected.length >= 2) {
         if (this.unlockMechanic("notebook")) out.push(this.mechToast("notebook"));
+      }
+      for (const plan of this.availableStrategies()) {
+        if (plansBefore.has(String(plan.id))) continue;
+        if (!this.strategy) this.strategy = String(plan.id);
+        this.strategyNews.push(String(plan.id));
+        out.push(`🧭 Новый план: «${plan.title}» — подробности в 📱 → План.`);
       }
     } else {
       out.push("(уже записано)");
@@ -510,7 +517,206 @@ export class GameState {
     return "";
   }
 
+  // ---------- стратегии ----------
+
+  strategyPlans() {
+    return this.D.strategies?.strategies ?? [];
+  }
+
+  strategyById(id) {
+    const sid = String(id ?? "");
+    return this.strategyPlans().find((s) => String(s.id) === sid) ?? {};
+  }
+
+  availableStrategies() {
+    const out = [];
+    for (const plan of this.strategyPlans()) {
+      if ((plan.unlock ?? []).some((iid) => this.infoCollected.includes(String(iid)))) out.push(plan);
+    }
+    return out;
+  }
+
+  selectedStrategy() {
+    return this.strategyById(this.strategy);
+  }
+
+  promiseByTemplate(tid) {
+    const list = this.promises.filter((p) => String(p.template ?? "") === String(tid));
+    return list.find((p) => p.status === "promised" || p.status === "progress")
+      ?? list.find((p) => p.status === "completed")
+      ?? list.find((p) => p.status === "broken")
+      ?? null;
+  }
+
+  selectStrategy(id) {
+    const plan = this.strategyById(id);
+    if (!plan.id && !plan.title) return "Нет такого плана.";
+    if (!this.availableStrategies().some((p) => String(p.id) === String(plan.id))) return "Этот план ещё не открыт.";
+    this.strategy = String(plan.id);
+    this.stateChanged();
+    return `🧭 План: «${plan.title}». Подсказки — в 📱 → План.`;
+  }
+
+  markStrategyNewsSeen() {
+    this.strategyNews = [];
+  }
+
+  hasStrategyNews() {
+    return (this.strategyNews ?? []).length > 0;
+  }
+
+  strategyStepDone(step) {
+    if (!step) return false;
+    if (step.promise) {
+      return this.promises.some((p) => String(p.template ?? "") === String(step.promise) && String(p.status ?? "") === "completed");
+    }
+    if (step.info) return this.infoCollected.includes(String(step.info));
+    if (step.flag) return !!this.flags[String(step.flag)];
+    if (step.printed) return this.printedTotal >= Number(step.printed);
+    if (step.distributed) return this.distributedTotal >= Number(step.distributed);
+    return false;
+  }
+
+  strategySteps(plan = this.selectedStrategy()) {
+    const out = [];
+    (plan.steps ?? []).forEach((step, i) => {
+      const p = step.promise ? this.promiseByTemplate(step.promise) : null;
+      const state = String(p?.status ?? "");
+      const active = state === "promised" || state === "progress";
+      const unlocked = step.promise ? this.unlockedPromises.includes(String(step.promise)) : false;
+      const done = this.strategyStepDone(step);
+      const dayEnd = Array.isArray(step.day) ? Number(step.day[1] ?? step.day[0] ?? 0) : 0;
+      out.push({
+        ...step,
+        index: i,
+        done,
+        late: !done && dayEnd > 0 && this.day > dayEnd,
+        promiseState: state,
+        active,
+        unlocked,
+        blocked: active ? this.promiseBlockReason(p) : "",
+      });
+    });
+    return out;
+  }
+
+  strategyNextStep(plan = this.selectedStrategy()) {
+    const steps = this.strategySteps(plan);
+    for (const step of steps) {
+      if (step.done) continue;
+      // Активное, но заблокированное обещание не должно перекрывать
+      // следующий шаг (например, поддержку Кольцова).
+      if (step.active && step.blocked) continue;
+      return step;
+    }
+    return steps.find((step) => !step.done) ?? null;
+  }
+
+  npcMarker(nid) {
+    const n = this.npcById(nid);
+    const where = this.npcWhere(nid);
+    const loc = String(where.loc ?? n.location ?? "city");
+    const label = `${n.emoji ?? "👤"} ${String(n.name ?? "").toUpperCase()}`;
+    if (loc === "city" || loc === "district") {
+      const dd = this.D.city_layout?.district ?? this.D.city?.district ?? [1664, 1504, 1536, 688];
+      const spots = this.D.city_layout?.npc_spots ?? this.D.city?.npc_spots ?? {};
+      const sv = spots[nid];
+      const x = sv ? sv[0] : (where.cx ?? (loc === "district" ? dd[0] + dd[2] / 2 : 1328));
+      const y = sv ? sv[1] : (where.cy ?? (loc === "district" ? dd[1] + dd[3] / 2 : 1264));
+      return { map: "city", x, y, label };
+    }
+    const conf = (this.D.interiors_layout?.[loc]) ?? this.D.interiors?.[loc] ?? {};
+    const spot = conf.npc_spots?.[nid] ?? [550, 400];
+    return { map: loc, x: spot[0], y: spot[1], label };
+  }
+
+  strategyStepTarget(step) {
+    if (!step) return null;
+    if (step.npc) return this.npcMarker(String(step.npc));
+    if (step.printed) {
+      const conf = (this.D.interiors_layout?.office) ?? this.D.interiors?.office ?? {};
+      const p = (conf.props ?? []).find((x) => String(x.kind) === "printer") ?? { x: 810, y: 200 };
+      return { map: "office", x: p.x, y: p.y, label: "🖨 ПРИНТЕР" };
+    }
+    if (step.distributed) {
+      const boxes = this.D.city_layout?.dropboxes ?? this.D.city?.dropboxes ?? [[1740, 1760]];
+      const d = boxes[boxes.length - 1] ?? [1740, 1760];
+      return { map: "city", x: d[0], y: d[1], label: "📨 РАЗДАТЬ" };
+    }
+    return null;
+  }
+
+  strategyStepHint(step) {
+    if (!step) return "";
+    const parts = [String(step.detail ?? step.title ?? "")];
+    if (step.promise) {
+      const p = this.promiseByTemplate(step.promise);
+      if (p && (p.status === "promised" || p.status === "progress")) {
+        const left = p.deadline - this.day;
+        parts.push(`Взято, дедлайн ${left <= 0 ? "сегодня" : `через ${left} дн`}.`);
+        const block = this.promiseBlockReason(p);
+        if (block) parts.push(`⛔ ${block}.`);
+      } else if (p && p.status === "broken") {
+        parts.push("Обещание сорвано — можно дать заново, если ещё есть время.");
+      } else if (!this.unlockedPromises.includes(String(step.promise))) {
+        parts.push("Сначала поговори с нужным человеком.");
+      } else {
+        parts.push("Обещание можно взять в телефоне.");
+      }
+    }
+    if (step.npc) {
+      const where = this.npcWhere(step.npc);
+      if (!where.loc) {
+        const n = this.npcById(step.npc);
+        parts.push(`Сейчас ${n.name ?? "его"} нет на месте (обычно ${this.locationName(String(n.location ?? ""))}, ${n.from ?? 8}:00–${n.to ?? 20}:00).`);
+      }
+    }
+    return parts.join(" ");
+  }
+
+  strategyHudHint(step) {
+    if (!step) return "";
+    const first = String(step.detail ?? step.title ?? "").split(". ")[0].trim();
+    let hint = first.endsWith(".") ? first : `${first}.`;
+    if (step.promise) {
+      const p = this.promiseByTemplate(step.promise);
+      if (p && (p.status === "promised" || p.status === "progress")) {
+        const block = this.promiseBlockReason(p);
+        if (block) hint += ` ⛔ ${block}.`;
+      }
+    }
+    return hint;
+  }
+
+  strategyObjective() {
+    const plan = this.selectedStrategy();
+    if (!plan.id && !plan.title) return null;
+    const next = this.strategyNextStep(plan);
+    if (!next) {
+      const conf = (this.D.interiors_layout?.office) ?? this.D.interiors?.office ?? {};
+      const bed = (conf.props ?? []).find((x) => String(x.kind) === "bed") ?? { x: 220, y: 540 };
+      return {
+        id: `plan:${plan.id}:done`,
+        title: `План «${plan.title}» выполнен`,
+        hint: "Проверь дедлайны, раздай остатки и иди спать до выборов.",
+        marker: { map: "office", x: bed.x, y: bed.y, label: "🛏 ВЫБОРЫ", plan: true },
+      };
+    }
+    const marker = this.strategyStepTarget(next);
+    if (marker) marker.plan = true;
+    return {
+      id: `plan:${plan.id}:${next.id}`,
+      title: `${next.icon ?? "➤"} ${next.title}`,
+      hint: this.strategyHudHint(next),
+      marker,
+    };
+  }
+
   currentObjective() {
+    if (this.strategy) {
+      const plan = this.strategyObjective();
+      if (plan) return plan;
+    }
     if (!this.visited.includes("office")) {
       return { id: "office", title: "Найди свой офис", hint: "Иди к зданию с вывеской ОФИС и зайди в дверь." };
     }
@@ -550,7 +756,9 @@ export class GameState {
 
   // Куда ведёт текущая цель: точка на карте или кнопка в интерфейсе.
   objectiveMarker() {
-    const id = this.currentObjective().id;
+    const objective = this.currentObjective();
+    if (objective?.marker) return objective.marker;
+    const id = objective.id;
     if (!id) return null;
     const interiors = this.D.interiors ?? {};
     const layouts = this.D.interiors_layout ?? {};
@@ -914,7 +1122,8 @@ export class GameState {
     if (this.gameOver) return "Игра окончена.";
     if (this.leaflets < 50) return "Нужно хотя бы 50 листовок. Напечатай в офисе.";
     const act = this.activePromises();
-    if (act.length === 0) return "Сначала дай хоть одно обещание — разносить нечего.";
+    const done = this.promises.filter((p) => p.status === "completed");
+    if (act.length === 0 && done.length === 0) return "Сначала дай хоть одно обещание — разносить нечего.";
     if (mode === "hand") {
       if (this.minutesLeft() < 60) return `Нужно 60 мин, а осталось ${this.minutesLeft()}.`;
       this.leaflets = Math.max(0, this.leaflets - 100);
@@ -930,8 +1139,15 @@ export class GameState {
           if (this.support.has(gs)) this.support.set(gs, Math.min(100, (this.support.get(gs) ?? 0) + (bonus ? 6 : 3)));
         }
       }
+      for (const p of done) {
+        const bonus = this.topicHome(String(p.topic ?? "")) === this.currentLocation;
+        homeHit = homeHit || bonus;
+        p.memory = Math.min(100, (p.memory ?? 50) + (bonus ? 35 : 25));
+      }
       const warn = this.advanceTime(60);
-      let msg = "📨 Раздал лично (−100 шт, −60 мин). Высокая запоминаемость! Обещания помнят лучше.";
+      let msg = act.length === 0
+        ? "📨 Напомнил о выполненном (−100 шт, −60 мин). Память о делах выросла."
+        : "📨 Раздал лично (−100 шт, −60 мин). Высокая запоминаемость! Обещания помнят лучше.";
       if (homeHit) msg += " Своя территория — эффект сильнее!";
       if (warn !== "") msg += "\n\n" + warn;
       return msg;
@@ -950,8 +1166,15 @@ export class GameState {
           if (this.support.has(gs)) this.support.set(gs, Math.min(100, (this.support.get(gs) ?? 0) + (bonus2 ? 2 : 1)));
         }
       }
+      for (const p of done) {
+        const bonus2 = this.topicHome(String(p.topic ?? "")) === this.currentLocation;
+        homeHit2 = homeHit2 || bonus2;
+        p.memory = Math.min(100, (p.memory ?? 50) + (bonus2 ? 15 : 10));
+      }
       const warn = this.advanceTime(20);
-      let msg = "📦 Массовый разброс (−100 шт, −20 мин). Охват большой, но запоминают слабо.";
+      let msg = act.length === 0
+        ? "📦 Напомнил о выполненном (−100 шт, −20 мин). Память о делах выросла."
+        : "📦 Массовый разброс (−100 шт, −20 мин). Охват большой, но запоминают слабо.";
       if (homeHit2) msg += " Своя территория — эффект сильнее!";
       if (warn !== "") msg += "\n\n" + warn;
       return msg;
@@ -1129,6 +1352,7 @@ export class GameState {
       talked: this.talkedTo, printed: this.printedTotal, gave: this.distributedTotal,
       tut: this.tut, mechs: this.unlocked,
       info_state: this.infoState, info_source: this.infoSource, info_day: this.infoDay,
+      strategy: this.strategy, strategy_news: this.strategyNews,
       visited: this.visited, hints: this.hintsSeen, paper_seen: this.paperSeen,
     };
     try {
@@ -1180,6 +1404,12 @@ export class GameState {
     this.infoState = data.info_state ?? {};
     this.infoSource = data.info_source ?? {};
     this.infoDay = data.info_day ?? {};
+    this.strategy = String(data.strategy ?? "");
+    this.strategyNews = Array.isArray(data.strategy_news) ? data.strategy_news.map(String) : [];
+    if (!this.strategy) {
+      const avail = this.availableStrategies();
+      if (avail.length) this.strategy = String(avail[0].id);
+    }
     this.visited = data.visited ?? [];
     this.hintsSeen = data.hints ?? [];
     this.paperSeen = !!data.paper_seen;
@@ -1220,6 +1450,8 @@ export class GameState {
     this.infoState = {};
     this.infoSource = {};
     this.infoDay = {};
+    this.strategy = "";
+    this.strategyNews = [];
     this.visited = [];
     this.hintsSeen = [];
     this.paperSeen = false;
