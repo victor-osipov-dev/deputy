@@ -31,6 +31,7 @@ export class GameState {
     this.TUTORIAL = [
       { id: "mila", title: "Поговори с Милой в офисе", hint: "Нажми «📍 Осмотреть: Офис» → выбери 🧑‍💼 Милу → задай вопрос. Разговор стоит ~10 мин. Так работают все диалоги в игре." },
       { id: "anna", title: "Съезди в школу и расспроси Анну", hint: "На карте нажми 🏫 Школа (поездка 20 мин, 20€), внутри выбери 👩‍🏫 Анну. Люди дают информацию с прогнозом — что станет важным." },
+      { id: "plan", title: "Выбери план недели", hint: "📱 → 🧭 План. Карточки планов — это стратегии: смена плана сразу меняет цель на HUD и маршрут по дням." },
       { id: "journal", title: "Открой Журнал", hint: "Кнопка 📓 Журнал сверху. Там вся собранная информация, прогнозы, повестка дня и поддержка групп." },
       { id: "promise", title: "Дай первое обещание", hint: "Экран 📝 Обещания или кнопка обещания в локации. Помни: обещание живёт до выборов — следи за дедлайном и ценой." },
       { id: "print", title: "Напечатай 100 листовок в офисе", hint: "Принтер уже работает: офис → «🖨 Печатать» (30 мин, 150€). Листовки напоминают горожанам о твоих обещаниях." },
@@ -142,6 +143,7 @@ export class GameState {
     switch (sid) {
       case "mila": return this.talkedTo.includes("assistant");
       case "anna": return this.talkedTo.includes("teacher_anna");
+      case "plan": return !!this.planIntroSeen;
       case "journal": return !!this.tut.journal;
       case "promise": return this.promises.length > 0;
       case "print": return this.printedTotal >= 100;
@@ -296,7 +298,7 @@ export class GameState {
         if (plansBefore.has(String(plan.id))) continue;
         if (!this.strategy) this.strategy = String(plan.id);
         this.strategyNews.push(String(plan.id));
-        out.push(`🧭 Новый план: «${plan.title}» — подробности в 📱 → План.`);
+        out.push(`🧭 Новый план: «${plan.title}». Он задаёт цель вверху экрана — сменить можно в 📱 → План.`);
       }
     } else {
       out.push("(уже записано)");
@@ -553,12 +555,20 @@ export class GameState {
     if (!plan.id && !plan.title) return "Нет такого плана.";
     if (!this.availableStrategies().some((p) => String(p.id) === String(plan.id))) return "Этот план ещё не открыт.";
     this.strategy = String(plan.id);
+    const next = this.strategyNextStep(plan);
     this.stateChanged();
-    return `🧭 План: «${plan.title}». Подсказки — в 📱 → План.`;
+    return `🧭 План сменён: «${plan.title}» → новая цель: «${next?.title ?? "план выполнен"}».`;
   }
 
   markStrategyNewsSeen() {
     this.strategyNews = [];
+  }
+
+  markPlanIntroSeen() {
+    if (this.planIntroSeen) return;
+    this.planIntroSeen = true;
+    this.checkTutorial();
+    this.stateChanged();
   }
 
   hasStrategyNews() {
@@ -1352,7 +1362,7 @@ export class GameState {
       talked: this.talkedTo, printed: this.printedTotal, gave: this.distributedTotal,
       tut: this.tut, mechs: this.unlocked,
       info_state: this.infoState, info_source: this.infoSource, info_day: this.infoDay,
-      strategy: this.strategy, strategy_news: this.strategyNews,
+      strategy: this.strategy, strategy_news: this.strategyNews, plan_intro: this.planIntroSeen,
       visited: this.visited, hints: this.hintsSeen, paper_seen: this.paperSeen,
     };
     try {
@@ -1406,9 +1416,13 @@ export class GameState {
     this.infoDay = data.info_day ?? {};
     this.strategy = String(data.strategy ?? "");
     this.strategyNews = Array.isArray(data.strategy_news) ? data.strategy_news.map(String) : [];
+    this.planIntroSeen = !!data.plan_intro;
     if (!this.strategy) {
       const avail = this.availableStrategies();
       if (avail.length) this.strategy = String(avail[0].id);
+    }
+    if (!this.planIntroSeen && this.strategy && !this.strategyNews.includes(this.strategy)) {
+      this.strategyNews.push(this.strategy);
     }
     this.visited = data.visited ?? [];
     this.hintsSeen = data.hints ?? [];
@@ -1452,6 +1466,7 @@ export class GameState {
     this.infoDay = {};
     this.strategy = "";
     this.strategyNews = [];
+    this.planIntroSeen = false;
     this.visited = [];
     this.hintsSeen = [];
     this.paperSeen = false;

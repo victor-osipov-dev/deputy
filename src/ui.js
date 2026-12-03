@@ -358,6 +358,7 @@ export class UI {
       m.dim.style.display = "none";
       return;
     }
+    if (this.game.hasStrategyNews() && this.game.availableStrategies().length) this.phoneTab = "plan";
     this.drawPhone(true);
     m.dim.style.display = "";
   }
@@ -521,20 +522,55 @@ export class UI {
     const done = steps.filter((s) => s.done).length;
     const next = g.strategyNextStep(selected);
 
-    if (plans.length > 1) {
-      const seg = this.el("div", "ph-seg");
-      for (const p of plans) {
-        const btn = this.el("button", "ph-seg-btn" + (String(p.id) === String(selected.id) ? " is-active" : ""), `${p.icon ?? "🧭"} ${p.title}`);
-        btn.type = "button";
-        btn.title = p.subtitle ?? "";
-        btn.addEventListener("click", () => {
-          this.toast(g.selectStrategy(p.id));
-          this.drawPhone(false);
-        });
-        seg.appendChild(btn);
-      }
-      b.appendChild(seg);
+    if (!g.planIntroSeen) {
+      const intro = this.el("div", "ph-card ph-plan-intro");
+      intro.appendChild(this.el("div", "ph-plan-intro-head", "🧭 План — это стратегия"));
+      intro.appendChild(this.el("div", "ph-desc", "Смена плана меняет цель сверху и маршрут по дням."));
+      const tips = this.el("div", "ph-chips");
+      this.chip(tips, "🎯 новая цель", "gold");
+      this.chip(tips, "🗓 новый маршрут", "");
+      this.chip(tips, "🔄 в любой момент", "");
+      intro.appendChild(tips);
+      const ok = this.el("button", "ph-seg-btn", "Понятно");
+      ok.type = "button";
+      ok.addEventListener("click", () => {
+        g.markPlanIntroSeen();
+        this.drawPhone(false);
+      });
+      intro.appendChild(ok);
+      b.appendChild(intro);
     }
+
+    const switchHead = this.el("div", "ph-switch-head");
+    switchHead.appendChild(this.el("div", "ph-switch-title", "🔄 Выбери план"));
+    switchHead.appendChild(this.el("div", "ph-switch-sub", plans.length > 1
+      ? "Нажми карточку — цель сверху и маршрут изменятся"
+      : "Пока открыт один план"));
+    b.appendChild(switchHead);
+
+    const picks = this.el("div", "ph-plan-picks");
+    for (const p of plans) {
+      const active = String(p.id) === String(selected.id);
+      const btn = this.el("button", "ph-plan-pick" + (active ? " is-active" : ""));
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      btn.title = active ? "Текущий план" : `Сменить план на «${p.title}»`;
+      btn.appendChild(this.el("span", "ph-pick-radio", active ? "✓" : ""));
+      const main = this.el("span", "ph-pick-main");
+      main.appendChild(this.el("b", "", `${p.icon ?? "🧭"} ${p.title}`));
+      main.appendChild(this.el("span", "", p.short ?? p.subtitle ?? ""));
+      btn.appendChild(main);
+      btn.appendChild(this.el("span", "ph-pick-state", active ? "выбран" : "выбрать"));
+      btn.addEventListener("click", () => {
+        if (active) return;
+        const msg = g.selectStrategy(p.id);
+        g.markPlanIntroSeen();
+        this.toast(msg);
+        this.drawPhone(true);
+      });
+      picks.appendChild(btn);
+    }
+    b.appendChild(picks);
 
     const hero = this.el("div", "ph-card ph-plan-hero current");
     const head = this.el("div", "ph-card-head");
