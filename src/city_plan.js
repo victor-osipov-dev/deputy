@@ -38,9 +38,13 @@ export const LAMP_TILE = 162;
 export const MAILBOX_TILE = 305;
 export const BUS_SIGN_TILE = 168;
 
+// Машины Kenney нарисованы только в вертикальной ориентации («сверху-сзади»).
+// Поворачивать их на 90°/180° нельзя: спрайт выглядит перевёрнутым. Поэтому
+// все машины едут по центральной улице вниз — так стёкла и колёса смотрят верно.
 export const CAR_SPRITE = {
   yellow: [[393, 394], [420, 421]],
   red: [[447, 448], [474, 475]],
+  green: [[399], [426]],
 };
 
 // Фонтан: рамка из воды + струя в центре.
@@ -234,15 +238,10 @@ export function propPlan(layout, city = {}) {
   for (const l of layout.lamps ?? []) out.push({ kind: "lamp", x: l[0], y: l[1] });
 
   for (const c of layout.cars ?? []) {
-    const dir = c[3] === "v" ? "v" : "h";
-    const color = c[2] === 1 ? "red" : "yellow";
-    let turns = 0;
-    if (dir === "h") turns = c[4] === "left" ? 1 : -1;
-    else turns = c[4] === "up" ? 2 : 0;
+    const color = c[2] === 2 ? "green" : c[2] === 1 ? "red" : "yellow";
     out.push({
-      kind: "car", x: c[0], y: c[1], dir,
+      kind: "car", x: c[0], y: c[1],
       sprite: CAR_SPRITE[color] ?? CAR_SPRITE.yellow,
-      turns,
     });
   }
 

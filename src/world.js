@@ -373,7 +373,7 @@ export class World {
       case "tree": L.trees.push([x, y, 0]); return L.trees[L.trees.length - 1];
       case "bench": L.benches.push([x, y]); return L.benches[L.benches.length - 1];
       case "lamp": L.lamps.push([x, y]); return L.lamps[L.lamps.length - 1];
-      case "car": L.cars.push([x, y, 0, "h", "right"]); return L.cars[L.cars.length - 1];
+      case "car": L.cars.push([x, y, 0, "v", "down"]); return L.cars[L.cars.length - 1];
       case "dropbox": L.dropboxes.push([x, y]); return L.dropboxes[L.dropboxes.length - 1];
       case "road": L.roads.push([x, y, 160, 160]); return L.roads[L.roads.length - 1];
       case "bus_stop": {
@@ -648,8 +648,13 @@ export class World {
   _car(c) {
     const rows = c.sprite;
     if (!rows) return;
-    this.ylist.push({ y: c.y + PX, draw: (ctx) => Tex.urbanMosaicRot(ctx, rows, c.x, c.y, PX, c.turns ?? 0) });
-    this._solid(c.x - 28, c.y - 28, 56, 56);
+    const w = (rows[0]?.length ?? 1) * PX;
+    const h = rows.length * PX;
+    this.ylist.push({
+      y: c.y + h / 2,
+      draw: (ctx) => Tex.urbanMosaic(ctx, rows, c.x - w / 2, c.y - h / 2, PX),
+    });
+    this._solid(c.x - w / 2 + 6, c.y - h / 2 + 12, w - 12, h - 24);
   }
 
   _bench(b) {

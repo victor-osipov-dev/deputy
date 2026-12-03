@@ -12,6 +12,13 @@ const rects = [
 ];
 const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 let bad = 0;
+// Спрайты машин в атласе только вертикальные и смотрят вниз — поворот запрещён.
+(L.cars ?? []).forEach((c, i) => {
+  if (c[3] !== 'v' || c[4] !== 'down') {
+    console.log(`CAR ${i + 1} (${c[0]},${c[1]}): need dir "v" and facing "down"`);
+    bad += 1;
+  }
+});
 for (const p of props) {
   if (p.kind === 'building' || p.kind === 'house') continue;
   let box;

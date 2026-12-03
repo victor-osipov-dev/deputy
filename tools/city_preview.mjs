@@ -171,38 +171,6 @@ function mosaic(rows, x, y, pxSize = 32, flipX = false, flipY = false) {
   }
 }
 
-// Мозаика с поворотом вокруг центра (turns: 1 = 90° по часовой, 2 = 180°, 3 = 270°).
-function mosaicRot(rows, cx, cy, pxSize = 32, turns = 0) {
-  const rh = rows.length, rw = rows[0].length;
-  const t = ((turns % 4) + 4) % 4;
-  const w = rw * pxSize, h = rh * pxSize;
-  const bw = t % 2 ? h : w, bh = t % 2 ? w : h;
-  const s = Math.round(pxSize * SCALE);
-  const bws = Math.round(bw * SCALE), bhs = Math.round(bh * SCALE);
-  const x0 = Math.round((cx - bw / 2) * SCALE), y0 = Math.round((cy - bh / 2) * SCALE);
-  for (let dy = 0; dy < bhs; dy += 1) {
-    for (let dx = 0; dx < bws; dx += 1) {
-      const lx = dx + 0.5 - bws / 2, ly = dy + 0.5 - bhs / 2;
-      let sx, sy;
-      if (t === 0) { sx = lx; sy = ly; }
-      else if (t === 1) { sx = ly; sy = -lx; }
-      else if (t === 2) { sx = -lx; sy = -ly; }
-      else { sx = -ly; sy = lx; }
-      const u = sx + (w * SCALE) / 2, v = sy + (h * SCALE) / 2;
-      if (u < 0 || v < 0 || u >= w * SCALE || v >= h * SCALE) continue;
-      const col = Math.min(rw - 1, Math.floor(u / s));
-      const row = Math.min(rh - 1, Math.floor(v / s));
-      const tile = rows[row][col];
-      if (tile === null || tile === undefined) continue;
-      const src = tileRGBA(tile, s);
-      const tx = Math.min(s - 1, Math.floor(u - col * s));
-      const ty = Math.min(s - 1, Math.floor(v - row * s));
-      const so = (ty * s + tx) * 4;
-      px(x0 + dx, y0 + dy, src[so], src[so + 1], src[so + 2], src[so + 3]);
-    }
-  }
-}
-
 function nineSlice(b, x, y, w, h, pxSize = 32) {
   const cols = Math.max(1, Math.round(w / pxSize));
   const rows = Math.max(1, Math.round(h / pxSize));
@@ -291,7 +259,8 @@ for (const p of propPlan(layout, city)) {
   } else if (p.kind === 'lamp') {
     ops.push({ y: p.y, draw: () => blit(LAMP_TILE, p.x - 24, p.y - 48, 48) });
   } else if (p.kind === 'car') {
-    ops.push({ y: p.y + 32, draw: () => mosaicRot(p.sprite, p.x, p.y, 32, p.turns ?? 0) });
+    const h = p.sprite.length * 32, w = (p.sprite[0]?.length ?? 1) * 32;
+    ops.push({ y: p.y + 32, draw: () => mosaic(p.sprite, p.x - w / 2, p.y - h / 2, 32) });
   } else if (p.kind === 'bus_stop') {
     ops.push({ y: p.y, draw: () => blit(BUS_SIGN_TILE, p.x - 24, p.y - 48, 48) });
   } else if (p.kind === 'dropbox') {

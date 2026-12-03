@@ -112,32 +112,6 @@ export function urbanMosaic(ctx, rows, x, y, px = PX, flipX = false, flipY = fal
   ctx.restore();
 }
 
-// Мозаика с поворотом вокруг центра (turns: 1 = 90° по часовой, -1 = против, 2 = 180°).
-// Нужна для машин: спрайт нарисован «лицом вниз», на горизонтальной дороге его поворачиваем.
-export function urbanMosaicRot(ctx, rows, cx, cy, px = PX, turns = 0) {
-  const rh = rows.length;
-  const rw = rows[0]?.length ?? 0;
-  if (!rh || !rw) return;
-  const w = rw * px, h = rh * px;
-  ctx.save();
-  ctx.imageSmoothingEnabled = false;
-  ctx.translate(cx, cy);
-  ctx.rotate((turns * Math.PI) / 2);
-  for (let r = 0; r < rh; r += 1) {
-    for (let c = 0; c < rw; c += 1) {
-      const i = rows[r][c];
-      if (i === null || i === undefined) continue;
-      const col = i % U_COLS;
-      const row = Math.floor(i / U_COLS);
-      ctx.drawImage(
-        urbanCv, col * U_PITCH, row * U_PITCH, U_TILE, U_TILE,
-        -w / 2 + c * px, -h / 2 + r * px, px, px,
-      );
-    }
-  }
-  ctx.restore();
-}
-
 // 9-slice из блока фасада: b = {tl,t,tr,l,c,r,bl,b,br}. Ширина/высота кратны px.
 export function urbanNineSlice(ctx, b, x, y, w, h, px = PX) {
   const cols = Math.max(1, Math.round(w / px));
