@@ -877,7 +877,9 @@ export class World {
       this.game.justSlept = false;
       this.ui.showNight(this.game.lastNight);
     } else if (note !== "") {
-      this.ui.showNight(note);
+      // Обычный текст действия (раздача листовок, поездка и т.п.)
+      // не должен открывать экран ночи — ночь показывается только по justSlept.
+      this.ui.toast(note);
     }
   }
 
@@ -998,11 +1000,18 @@ export class World {
       case "exit":
         this.gotoMap("city", a.out ?? { x: 400, y: 400 });
         break;
-      case "printer":
+      case "printer": {
         if (!this.game.isUnlocked("printing")) { this.ui.toast("Принтер включится, когда ты дашь первое обещание."); return; }
-        this.ui.toast(this.game.printLeaflets());
+        if (this.game.leafletTargets().length === 0) { this.ui.toast("Листовки не о чем: сначала дай обещание."); return; }
+        const before = this.game.leaflets;
+        const msg = this.game.printLeaflets();
+        const ok = this.game.leaflets > before;
+        const slept = this.game.justSlept || this.game.gameOver;
         this._afterAction("");
+        if (ok && !slept) this.ui.showLeaflets("print", "hand");
+        else if (!ok) this.ui.toast(msg);
         break;
+      }
       case "paper":
         this.game.markPaperRead();
         this.ui.openPaper(this.game.pickupPaper());
@@ -1022,8 +1031,7 @@ export class World {
         break;
       case "mailbox":
         if (!this.game.isUnlocked("campaigning")) { this.ui.toast("Сначала напечатай листовки в офисе."); return; }
-        this.ui.toast(this.game.distribute("mass"));
-        this._afterAction("");
+        this.ui.showLeaflets("confirm", "mass");
         break;
     }
   }

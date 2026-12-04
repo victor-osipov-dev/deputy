@@ -244,7 +244,7 @@ html, body {
 }
 .ph-dot { display: inline-block; width: 10px; height: 10px; margin-left: 6px; border-radius: 999px; background: #ff7a7a; }
 .ph-body { white-space: normal; font-size: 17px; line-height: 1.45; }
-.panel .body.ph-body { white-space: normal; }
+.panel .body.ph-body { white-space: normal; overflow-x: hidden; padding-right: 12px; }
 .ph-body p { margin: 0 0 8px; }
 .ph-section-title {
   display: flex; gap: 8px; align-items: baseline; justify-content: space-between;
@@ -376,6 +376,11 @@ html, body {
 .ph-reveal { animation: phreveal .28s ease-out; }
 @keyframes phreveal { from { opacity: .35; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .ph-empty-icons { font-size: 26px; letter-spacing: 8px; margin-bottom: 6px; }
+.ph-leaf-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 8px; }
+.ph-leaf-mode { flex: 1 1 250px; min-width: 0; margin-bottom: 0; cursor: pointer; }
+.ph-leaf-mode.current { border-color: #ffd54a; background: rgba(255,213,74,.09); }
+.ph-leaf-mode .ph-card-head b { font-size: 17px; }
+.ph-leaf-mode .ph-desc { margin: 6px 0 0; }
 .ph-plan-picks { display: flex; flex-direction: column; gap: 5px; margin-bottom: 0; }
 .ph-plan-pick {
   width: 100%; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 6px 9px;

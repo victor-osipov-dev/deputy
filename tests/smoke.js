@@ -108,7 +108,13 @@ gs.printLeaflets();
 check("печать открыла агитацию", gs.isUnlocked("campaigning"));
 gs.makePromise("p_roads_light");
 gs.currentLocation = "city"; // дом дорог — улицы города
+const leafPreview = gs.leafletPreview("hand");
+const leafTarget = leafPreview.targets.find((t) => t.template === "p_roads_light");
+check("листовки показывают тему и район", !!leafTarget && leafTarget.topic === "roads" && leafTarget.home);
+check("прогноз памяти листовок", leafTarget?.memory === 50 && leafTarget?.memoryAfter === 85);
+check("прогноз заметности листовок", leafTarget?.visibility === 20 && leafTarget?.visibilityAfter === 65);
 gs.distribute("hand");
+check("итог раздачи сохранён для UI", gs.lastDistribution?.targets?.find((t) => t.template === "p_roads_light")?.memoryAfter === 85);
 let mem = 50;
 for (const p of gs.promises) {
   if (p.template === "p_roads_light") mem = p.memory ?? 50;

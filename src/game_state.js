@@ -1143,67 +1143,111 @@ export class GameState {
     return msg;
   }
 
+  leafletTargets() {
+    const rank = (p) => (p.status === "completed" ? 1 : 0);
+    return this.promises
+      .filter((p) => ["promised", "progress", "completed"].includes(String(p.status ?? "")))
+      .sort((a, c) => rank(a) - rank(c) || Number(a.deadline ?? 0) - Number(c.deadline ?? 0));
+  }
+
+  leafletModeInfo(mode) {
+    if (String(mode) === "mass") {
+      return {
+        id: "mass", title: "Массовый разброс", icon: "📮", time: 20, leaflets: 100,
+        memory: 10, memoryHome: 15, visibility: 12, visibilityHome: 20, support: 1, supportHome: 2,
+      };
+    }
+    return {
+      id: "hand", title: "Вручить лично", icon: "🤝", time: 60, leaflets: 100,
+      memory: 25, memoryHome: 35, visibility: 30, visibilityHome: 45, support: 3, supportHome: 6,
+    };
+  }
+
+  leafletEffect(mode, p) {
+    const info = this.leafletModeInfo(mode);
+    const home = this.topicHome(String(p.topic ?? "")) === this.currentLocation;
+    const active = p.status === "promised" || p.status === "progress";
+    return {
+      home,
+      active,
+      memory: home ? info.memoryHome : info.memory,
+      visibility: active ? (home ? info.visibilityHome : info.visibility) : 0,
+      support: active ? (home ? info.supportHome : info.support) : 0,
+    };
+  }
+
+  leafletPreview(mode) {
+    const info = this.leafletModeInfo(mode);
+    const targets = this.leafletTargets().map((p) => {
+      const effect = this.leafletEffect(mode, p);
+      const memory = Number(p.memory ?? 50);
+      const visibility = Number(p.visibility ?? 20);
+      const memoryAfter = Math.min(100, memory + effect.memory);
+      const visibilityAfter = Math.min(100, visibility + effect.visibility);
+      return {
+        uid: p.uid,
+        template: p.template,
+        title: String(p.title ?? "Обещание"),
+        topic: String(p.topic ?? ""),
+        status: String(p.status ?? ""),
+        audience: [...(p.audience ?? [])],
+        deadline: Number(p.deadline ?? 0),
+        memory,
+        memoryAfter,
+        memoryGain: memoryAfter - memory,
+        visibility,
+        visibilityAfter,
+        visibilityGain: visibilityAfter - visibility,
+        supportGain: effect.support,
+        home: effect.home,
+        active: effect.active,
+      };
+    });
+    return {
+      mode: info,
+      targets,
+      leaflets: this.leaflets,
+      location: this.currentLocation,
+      homeHit: targets.some((t) => t.home),
+    };
+  }
+
   distribute(mode) {
+    this.lastDistribution = null;
     if (this.gameOver) return "Игра окончена.";
     if (this.leaflets < 50) return "Нужно хотя бы 50 листовок. Напечатай в офисе.";
-    const act = this.activePromises();
-    const done = this.promises.filter((p) => p.status === "completed");
-    if (act.length === 0 && done.length === 0) return "Сначала дай хоть одно обещание — разносить нечего.";
-    if (mode === "hand") {
-      if (this.minutesLeft() < 60) return `Нужно 60 мин, а осталось ${this.minutesLeft()}.`;
-      this.leaflets = Math.max(0, this.leaflets - 100);
-      this.distributedTotal += 100;
-      let homeHit = false;
-      for (const p of act) {
-        const bonus = this.topicHome(String(p.topic ?? "")) === this.currentLocation;
-        homeHit = homeHit || bonus;
-        p.memory = Math.min(100, (p.memory ?? 50) + (bonus ? 35 : 25));
-        p.visibility = Math.min(100, (p.visibility ?? 20) + (bonus ? 45 : 30));
-        for (const g of p.audience ?? []) {
-          const gs = String(g);
-          if (this.support.has(gs)) this.support.set(gs, Math.min(100, (this.support.get(gs) ?? 0) + (bonus ? 6 : 3)));
-        }
+    const preview = this.leafletPreview(mode);
+    if (preview.targets.length === 0) return "Сначала дай хоть одно обещание — разносить нечего.";
+    const activeCount = preview.targets.filter((t) => t.active).length;
+    const info = preview.mode;
+    if (this.minutesLeft() < info.time) return `Нужно ${info.time} мин, а осталось ${this.minutesLeft()}.`;
+
+    this.leaflets = Math.max(0, this.leaflets - info.leaflets);
+    this.distributedTotal += info.leaflets;
+    for (const t of preview.targets) {
+      const p = this.promises.find((x) => String(x.uid) === String(t.uid));
+      if (!p) continue;
+      p.memory = t.memoryAfter;
+      if (!t.active) continue;
+      p.visibility = t.visibilityAfter;
+      for (const g of p.audience ?? []) {
+        const gs = String(g);
+        if (this.support.has(gs)) this.support.set(gs, Math.min(100, (this.support.get(gs) ?? 0) + t.supportGain));
       }
-      for (const p of done) {
-        const bonus = this.topicHome(String(p.topic ?? "")) === this.currentLocation;
-        homeHit = homeHit || bonus;
-        p.memory = Math.min(100, (p.memory ?? 50) + (bonus ? 35 : 25));
-      }
-      const warn = this.advanceTime(60);
-      let msg = act.length === 0
-        ? "📨 Напомнил о выполненном (−100 шт, −60 мин). Память о делах выросла."
-        : "📨 Раздал лично (−100 шт, −60 мин). Высокая запоминаемость! Обещания помнят лучше.";
-      if (homeHit) msg += " Своя территория — эффект сильнее!";
-      if (warn !== "") msg += "\n\n" + warn;
-      return msg;
-    } else {
-      if (this.minutesLeft() < 20) return "Нужно 20 мин.";
-      this.leaflets = Math.max(0, this.leaflets - 100);
-      this.distributedTotal += 100;
-      let homeHit2 = false;
-      for (const p of act) {
-        const bonus2 = this.topicHome(String(p.topic ?? "")) === this.currentLocation;
-        homeHit2 = homeHit2 || bonus2;
-        p.memory = Math.min(100, (p.memory ?? 50) + (bonus2 ? 15 : 10));
-        p.visibility = Math.min(100, (p.visibility ?? 20) + (bonus2 ? 20 : 12));
-        for (const g of p.audience ?? []) {
-          const gs = String(g);
-          if (this.support.has(gs)) this.support.set(gs, Math.min(100, (this.support.get(gs) ?? 0) + (bonus2 ? 2 : 1)));
-        }
-      }
-      for (const p of done) {
-        const bonus2 = this.topicHome(String(p.topic ?? "")) === this.currentLocation;
-        homeHit2 = homeHit2 || bonus2;
-        p.memory = Math.min(100, (p.memory ?? 50) + (bonus2 ? 15 : 10));
-      }
-      const warn = this.advanceTime(20);
-      let msg = act.length === 0
-        ? "📦 Напомнил о выполненном (−100 шт, −20 мин). Память о делах выросла."
-        : "📦 Массовый разброс (−100 шт, −20 мин). Охват большой, но запоминают слабо.";
-      if (homeHit2) msg += " Своя территория — эффект сильнее!";
-      if (warn !== "") msg += "\n\n" + warn;
-      return msg;
     }
+    const warn = this.advanceTime(info.time);
+    const verb = info.id === "hand"
+      ? "📨 Раздал лично (−100 шт, −60 мин). Высокая запоминаемость! Обещания помнят лучше."
+      : "📦 Массовый разброс (−100 шт, −20 мин). Охват большой, но запоминают слабо.";
+    let msg = activeCount === 0
+      ? (info.id === "hand"
+        ? "📨 Напомнил о выполненном (−100 шт, −60 мин). Память о делах выросла."
+        : "📦 Напомнил о выполненном (−100 шт, −20 мин). Память о делах выросла.")
+      : verb;
+    if (preview.homeHit) msg += " Своя территория — эффект сильнее!";
+    if (warn !== "") msg += "\n\n" + warn;
+    this.lastDistribution = { ...preview, message: msg };
+    return msg;
   }
 
   studyNotes() {
@@ -1437,6 +1481,7 @@ export class GameState {
     this.visited = data.visited ?? [];
     this.hintsSeen = data.hints ?? [];
     this.paperSeen = !!data.paper_seen;
+    this.lastDistribution = null;
     this.stateChanged();
     if (this.gameOver) for (const f of this.onGameEnded) f(!!this.election.win);
     return `📂 Загружено (день ${this.day}, ${this.timeStr()}).`;
@@ -1483,6 +1528,7 @@ export class GameState {
     this.morningNotes = [];
     this.timeBank = 0.0;
     this.lastUnlocks = [];
+    this.lastDistribution = null;
     this.justSlept = false;
     this.lastNight = "";
     this.spawnOverride = null;

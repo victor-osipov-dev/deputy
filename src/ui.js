@@ -14,6 +14,8 @@ export class UI {
     this.notesTopic = "all";
     this.promisesView = "active";
     this.mapSelected = "";
+    this.leafletKind = "preview";
+    this.leafletMode = "hand";
     this.modals = {}; // name -> {dim, panel, body, ...}
 
     game.onState.push(() => this.refreshHud());
@@ -33,6 +35,7 @@ export class UI {
     this.refreshHud();
     this.buildDialog();
     this.buildPhone();
+    this.buildLeaflets();
     this.buildNight();
     this.buildElection();
     this.buildMenu();
@@ -225,11 +228,8 @@ export class UI {
   }
 
   onHand() {
-    const m = this.modals.dialog;
-    m.dim.style.display = "none";
-    this.world._afterAction(this.game.distribute("hand"));
-    this.drainUnlocksToasts();
-    this.toast("📨 Листовка вручена лично.");
+    this.modals.dialog.dim.style.display = "none";
+    this.showLeaflets("confirm", "hand");
   }
 
   onDlgChoice(opt) {
@@ -1203,6 +1203,21 @@ export class UI {
     stat("До выборов", `${Math.max(0, 7 - g.day)} дн.`);
     b.appendChild(stats);
 
+    this.section(b, "📨 Агитация", `${g.leaflets} листовок`);
+    const leaf = this.el("div", "ph-card");
+    const leafHead = this.el("div", "ph-card-head");
+    leafHead.appendChild(this.el("span", "ph-loc-icon", "📨"));
+    leafHead.appendChild(this.el("b", "", "Листовки"));
+    this.chip(leafHead, `📄 ${g.leaflets}`, g.leaflets >= 100 ? "ok" : "warn", "Листовок у тебя");
+    leaf.appendChild(leafHead);
+    leaf.appendChild(this.el("div", "ph-desc", "Общие листовки напоминают обо всех твоих обещаниях. Посмотри, кому и сколько они дадут."));
+    const leafBtn = this.button(leaf, "📊 Как влияют листовки", () => {
+      this.modals.phone.dim.style.display = "none";
+      this.showLeaflets("preview", "hand");
+    }, "ph-seg-btn ph-wide");
+    if (g.leaflets < 100) leafBtn.title = "Для раздачи нужно 100 листовок";
+    b.appendChild(leaf);
+
     this.section(b, "👥 Поддержка групп", `средняя ${avg}%`);
     const support = [...g.support.entries()]
       .map(([k, v]) => ({ ...this.groupMeta(k), value: v }))
@@ -1295,6 +1310,183 @@ export class UI {
     this.drawPhone(true);
     this.modals.phone.dim.style.display = "";
     this.toast(text.split("\n")[0]);
+  }
+
+  // ---------- листовки ----------
+
+  buildLeaflets() {
+    this.modal("leaflets", 760, (m) => {
+      m.title = this.label(m.box, "", 24);
+      m.bodyEl = this.body(m, 17);
+      m.bodyEl.classList.add("ph-body");
+      const foot = this.el("div", "ph-foot");
+      this.button(foot, "Понятно", () => { m.dim.style.display = "none"; });
+      m.box.appendChild(foot);
+    });
+  }
+
+  showLeaflets(kind = "preview", mode = "hand") {
+    this.leafletKind = kind;
+    this.leafletMode = mode === "mass" ? "mass" : "hand";
+    this.drawLeaflets();
+    this.modals.leaflets.dim.style.display = "";
+  }
+
+  drawLeaflets() {
+    const m = this.modals.leaflets;
+    const g = this.game;
+    const b = m.bodyEl;
+    b.innerHTML = "";
+    const result = this.leafletKind === "result" ? g.lastDistribution : null;
+    const mode = String(result?.mode?.id ?? this.leafletMode);
+    const data = result ?? g.leafletPreview(mode);
+    const info = g.leafletModeInfo(mode);
+    const targets = data.targets ?? [];
+    m.title.textContent = result
+      ? "📨 Итог агитации"
+      : this.leafletKind === "print" ? "🖨 Листовки напечатаны" : "📨 Листовки";
+    b.scrollTop = 0;
+
+    const top = this.el("div", "ph-chips");
+    this.chip(top, `📄 ${g.leaflets}`, "", "Листовок у тебя");
+    this.chip(top, `📍 ${g.locationName(g.currentLocation)}`, "");
+    if (this.leafletKind === "print") this.chip(top, "+100 листовок", "ok");
+    if (result) this.chip(top, `${info.icon} ${info.title}`, "gold");
+    b.appendChild(top);
+    if (result?.message) b.appendChild(this.el("div", "ph-desc", result.message.split("\n")[0]));
+
+    const topics = new Map();
+    for (const t of targets) {
+      const meta = this.topicMeta(t.topic);
+      if (!topics.has(meta.id)) topics.set(meta.id, { ...meta, count: 0 });
+      topics.get(meta.id).count += 1;
+    }
+    this.section(b, "🎯 О чём листовки", targets.length ? `${targets.length} обещаний` : "пока нечего раздавать");
+    if (!targets.length) {
+      b.appendChild(this.el("div", "ph-empty", "Сначала дай обещание — листовки должны о чём-то напоминать."));
+    } else {
+      const card = this.el("div", "ph-card");
+      card.appendChild(this.el("div", "ph-desc", "Листовки общие: они напоминают сразу обо всех твоих обещаниях."));
+      const row = this.el("div", "ph-chips");
+      for (const t of topics.values()) {
+        this.chip(row, `${t.icon} ${t.name}${t.count > 1 ? ` · ${t.count}` : ""}`, "gold", "Тема листовок");
+      }
+      card.appendChild(row);
+      b.appendChild(card);
+    }
+
+    this.section(b, "📨 Как раздавать", result ? "" : "нажми, чтобы сравнить");
+    const modes = this.el("div", "ph-leaf-modes");
+    for (const id of ["hand", "mass"]) {
+      const mi = g.leafletModeInfo(id);
+      const active = id === mode;
+      const card = this.el("div", `ph-card ph-leaf-mode${active ? " current" : ""}`);
+      const head = this.el("div", "ph-card-head");
+      head.appendChild(this.el("span", "ph-loc-icon", mi.icon));
+      head.appendChild(this.el("b", "", mi.title));
+      if (active) this.chip(head, "выбран", "gold");
+      card.appendChild(head);
+      const meta = this.el("div", "ph-chips");
+      this.chip(meta, `⏱ ${mi.time} мин`);
+      this.chip(meta, `📄 ${mi.leaflets} листовок`);
+      card.appendChild(meta);
+      const stats = this.el("div", "ph-chips");
+      this.chip(stats, `🧠 +${mi.memory}…${mi.memoryHome}%`, "", "Память: обычная…своя территория");
+      this.chip(stats, `👁 +${mi.visibility}…${mi.visibilityHome}%`, "", "Заметность: обычная…своя территория");
+      this.chip(stats, `⭐ +${mi.support}…${mi.supportHome}%`, "", "Поддержка групп: обычная…своя территория");
+      card.appendChild(stats);
+      card.appendChild(this.el("div", "ph-desc", id === "hand"
+        ? "Сильнее всего: вручение в руки. На своей территории темы — ещё сильнее."
+        : "Быстро и на широкий охват, но запоминают хуже. На своей территории темы — немного сильнее."));
+      if (!result) {
+        card.addEventListener("click", () => {
+          this.leafletMode = id;
+          this.drawLeaflets();
+        });
+      }
+      modes.appendChild(card);
+    }
+    b.appendChild(modes);
+
+    this.section(b, result ? "✅ Что изменилось" : "📊 Что получат обещания", `${info.icon} ${info.title}`);
+    if (!targets.length) {
+      b.appendChild(this.el("div", "ph-empty", "Нет активных или выполненных обещаний."));
+    }
+    for (const t of targets) {
+      const meta = this.topicMeta(t.topic);
+      const active = t.status === "promised" || t.status === "progress";
+      const card = this.el("div", "ph-card");
+      const head = this.el("div", "ph-card-head");
+      head.appendChild(this.el("span", "ph-loc-icon", meta.icon));
+      head.appendChild(this.el("b", "", t.title));
+      this.chip(head, `${meta.icon} ${meta.name}`, "", "Тема");
+      this.chip(head, active ? "⏳ активно" : "✅ выполнено", active ? "gold" : "ok");
+      if (t.home) this.chip(head, "🏠 своя тема", "gold", "Здесь эффект сильнее");
+      card.appendChild(head);
+      const meters = this.el("div", "ph-meters");
+      this.meter(meters, "Память", t.memoryAfter, {
+        icon: "🧠", text: `${Math.round(t.memory)}→${Math.round(t.memoryAfter)}%`,
+      });
+      if (active) {
+        this.meter(meters, "Заметность", t.visibilityAfter, {
+          icon: "👁", text: `${Math.round(t.visibility)}→${Math.round(t.visibilityAfter)}%`,
+        });
+      }
+      card.appendChild(meters);
+      if (active) {
+        const groups = (t.audience ?? [])
+          .map((gid) => this.groupMeta(String(gid)))
+          .filter((gm) => g.support.has(gm.key));
+        const row = this.el("div", "ph-chips");
+        if (groups.length && t.supportGain > 0) {
+          this.chip(row, `⭐ +${t.supportGain}%`, "gold", "Прирост поддержки каждой группы");
+          for (const gm of groups) this.chip(row, `${gm.icon} ${gm.name}`, "", gm.name);
+        } else {
+          this.chip(row, "⭐ поддержка не меняется", "warn");
+        }
+        card.appendChild(row);
+      } else {
+        card.appendChild(this.el("div", "ph-muted", "Выполненное обещание: листовки только освежают память. Заметность и поддержка не растут."));
+      }
+      b.appendChild(card);
+    }
+
+    if (this.leafletKind === "confirm") {
+      const lack = g.leaflets < 100
+        ? "Нужно 100 листовок — сначала напечатай в офисе."
+        : g.minutesLeft() < info.time ? `Не хватает времени: нужно ${info.time} мин.` : "";
+      if (lack) b.appendChild(this.el("div", "ph-block", "⛔ " + lack));
+      const btn = this.button(b, `${info.icon} ${info.title} · −100 листовок · ${info.time} мин`, () => this.onConfirmLeaflets(), "ph-seg-btn is-active ph-wide");
+      btn.disabled = !!lack || targets.length === 0;
+    } else if (this.leafletKind === "result") {
+      b.appendChild(this.el("div", "ph-muted", "Изменения уже применены."));
+    } else {
+      b.appendChild(this.el("div", "ph-muted", this.leafletKind === "print"
+        ? "Листовки напечатаны. Выбери способ раздачи — эффект показан выше."
+        : "Это прогноз. Выбери способ раздачи, чтобы увидеть точные изменения."));
+    }
+  }
+
+  onConfirmLeaflets() {
+    const g = this.game;
+    const mode = this.leafletMode;
+    const msg = g.distribute(mode);
+    const dist = g.lastDistribution;
+    this.drainUnlocksToasts();
+    if (!dist) {
+      this.toast(msg);
+      this.drawLeaflets();
+      return;
+    }
+    const slept = g.justSlept || g.gameOver;
+    this.world._afterAction("");
+    if (slept) {
+      this.modals.leaflets.dim.style.display = "none";
+      return;
+    }
+    this.leafletKind = "result";
+    this.leafletMode = mode;
+    this.drawLeaflets();
   }
 
   // ---------- ночь / выборы / меню ----------
