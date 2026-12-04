@@ -1153,14 +1153,24 @@ export class GameState {
   leafletModeInfo(mode) {
     if (String(mode) === "mass") {
       return {
-        id: "mass", title: "Массовый разброс", icon: "📮", time: 20, leaflets: 100,
-        memory: 10, memoryHome: 15, visibility: 12, visibilityHome: 20, support: 1, supportHome: 2,
+        id: "mass", title: "Массовый разброс", icon: "📮", amount: 20, time: 4,
+        memory: 2, memoryHome: 3, visibility: 2.4, visibilityHome: 4, support: 0.2, supportHome: 0.4,
       };
     }
     return {
-      id: "hand", title: "Вручить лично", icon: "🤝", time: 60, leaflets: 100,
-      memory: 25, memoryHome: 35, visibility: 30, visibilityHome: 45, support: 3, supportHome: 6,
+      id: "hand", title: "Вручить лично", icon: "🤝", amount: 10, time: 6,
+      memory: 2.5, memoryHome: 3.5, visibility: 3, visibilityHome: 4.5, support: 0.3, supportHome: 0.6,
     };
+  }
+
+  canHandTo(npcId) {
+    const id = String(npcId ?? "");
+    return !id || Number(this.handUsedDay?.[id] ?? -1) !== this.day;
+  }
+
+  canUseBox(boxId) {
+    const id = String(boxId ?? "");
+    return !id || Number(this.boxUsedDay?.[id] ?? -1) !== this.day;
   }
 
   leafletEffect(mode, p) {
@@ -1212,18 +1222,28 @@ export class GameState {
     };
   }
 
-  distribute(mode) {
+  distribute(mode, opts = {}) {
     this.lastDistribution = null;
     if (this.gameOver) return "Игра окончена.";
-    if (this.leaflets < 50) return "Нужно хотя бы 50 листовок. Напечатай в офисе.";
     const preview = this.leafletPreview(mode);
     if (preview.targets.length === 0) return "Сначала дай хоть одно обещание — разносить нечего.";
     const activeCount = preview.targets.filter((t) => t.active).length;
     const info = preview.mode;
+    const npcId = String(opts.npcId ?? "");
+    const boxId = String(opts.boxId ?? "");
+    if (info.id === "hand" && !this.canHandTo(npcId)) {
+      return "Сегодня этому человеку ты уже вручал листовки. Приходи завтра.";
+    }
+    if (info.id === "mass" && !this.canUseBox(boxId)) {
+      return "В этот ящик ты уже кидал листовки сегодня. Найди другой.";
+    }
+    if (this.leaflets < info.amount) {
+      return `Нужно ${info.amount} листовок, а у тебя ${this.leaflets}. Напечатай в офисе.`;
+    }
     if (this.minutesLeft() < info.time) return `Нужно ${info.time} мин, а осталось ${this.minutesLeft()}.`;
 
-    this.leaflets = Math.max(0, this.leaflets - info.leaflets);
-    this.distributedTotal += info.leaflets;
+    this.leaflets = Math.max(0, this.leaflets - info.amount);
+    this.distributedTotal += info.amount;
     for (const t of preview.targets) {
       const p = this.promises.find((x) => String(x.uid) === String(t.uid));
       if (!p) continue;
@@ -1235,14 +1255,16 @@ export class GameState {
         if (this.support.has(gs)) this.support.set(gs, Math.min(100, (this.support.get(gs) ?? 0) + t.supportGain));
       }
     }
+    if (info.id === "hand" && npcId) this.handUsedDay[npcId] = this.day;
+    if (info.id === "mass" && boxId) this.boxUsedDay[boxId] = this.day;
     const warn = this.advanceTime(info.time);
     const verb = info.id === "hand"
-      ? "📨 Раздал лично (−100 шт, −60 мин). Высокая запоминаемость! Обещания помнят лучше."
-      : "📦 Массовый разброс (−100 шт, −20 мин). Охват большой, но запоминают слабо.";
+      ? `📨 Вручил ${info.amount} листовок (−${info.amount} шт, −${info.time} мин). Высокая запоминаемость! Обещания помнят лучше.`
+      : `📦 Разложил ${info.amount} листовок в ящик (−${info.amount} шт, −${info.time} мин). Охват большой, но запоминают слабо.`;
     let msg = activeCount === 0
       ? (info.id === "hand"
-        ? "📨 Напомнил о выполненном (−100 шт, −60 мин). Память о делах выросла."
-        : "📦 Напомнил о выполненном (−100 шт, −20 мин). Память о делах выросла.")
+        ? `📨 Напомнил о выполненном (−${info.amount} шт, −${info.time} мин). Память о делах выросла.`
+        : `📦 Напомнил о выполненном (−${info.amount} шт, −${info.time} мин). Память о делах выросла.`)
       : verb;
     if (preview.homeHit) msg += " Своя территория — эффект сильнее!";
     if (warn !== "") msg += "\n\n" + warn;
@@ -1420,6 +1442,7 @@ export class GameState {
       flags: this.flags, paper_read: this.paperRead,
       uid: this.uid, game_over: this.gameOver, election: { ...this.election, support: this.election?.support ? [...this.election.support.entries()] : [] },
       talked: this.talkedTo, printed: this.printedTotal, gave: this.distributedTotal,
+      hand_used: this.handUsedDay, box_used: this.boxUsedDay,
       tut: this.tut, mechs: this.unlocked,
       info_state: this.infoState, info_source: this.infoSource, info_day: this.infoDay,
       strategy: this.strategy, strategy_news: this.strategyNews, plan_intro: this.planIntroSeen,
@@ -1451,6 +1474,8 @@ export class GameState {
     this.unlockedPromises = data.unlocked ?? [];
     this.promises = data.promises ?? [];
     this.dedupeCompletedPromises();
+    this.handUsedDay = data.hand_used ?? {};
+    this.boxUsedDay = data.box_used ?? {};
     this.agenda = new Map(data.agenda ?? []);
     this.support = new Map(data.support ?? []);
     this.rel = new Map(data.rel ?? []);
@@ -1514,6 +1539,8 @@ export class GameState {
     this.talkedTo = [];
     this.printedTotal = 0;
     this.distributedTotal = 0;
+    this.handUsedDay = {};
+    this.boxUsedDay = {};
     this.tut = { step: 0, done: false, skipped: false, journal: false };
     this.unlocked = { talking: false, promises: false, notebook: false, printing: false, campaigning: false, agenda_view: false, budget: false, politicians: false, newspaper: false };
     this.infoState = {};

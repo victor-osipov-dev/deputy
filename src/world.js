@@ -680,8 +680,9 @@ export class World {
   }
 
   _dropbox(d) {
+    const box = `${Math.round(d.x)},${Math.round(d.y)}`;
     this.ylist.push({ y: d.y, draw: (ctx) => Tex.urbanDraw(ctx, MAILBOX_TILE, d.x - 16, d.y - 32, 32) });
-    this.interact.push({ x: d.x, y: d.y, r: 55, kind: "mailbox" });
+    this.interact.push({ x: d.x, y: d.y, r: 55, kind: "mailbox", box });
     this._label("Ящик", d.x - 24, d.y + 8, 16);
   }
 
@@ -967,7 +968,9 @@ export class World {
       case "board": return "📌 Стенд объявлений";
       case "flavor": return `❔ ${a.label ?? "Осмотреть"}`;
       case "bus": return "🚌 Автобус: 8 мин, 5€";
-      case "mailbox": return "📮 Опустить листовки (массово)";
+      case "mailbox": return this.game.canUseBox(a.box)
+        ? "📮 Опустить 20 листовок (4 мин)"
+        : "📮 В этот ящик уже кидал сегодня";
     }
     return "E";
   }
@@ -1031,7 +1034,8 @@ export class World {
         break;
       case "mailbox":
         if (!this.game.isUnlocked("campaigning")) { this.ui.toast("Сначала напечатай листовки в офисе."); return; }
-        this.ui.showLeaflets("confirm", "mass");
+        if (!this.game.canUseBox(a.box)) { this.ui.toast("В этот ящик ты уже кидал листовки сегодня. Найди другой."); return; }
+        this.ui.showLeaflets("confirm", "mass", { boxId: a.box });
         break;
     }
   }

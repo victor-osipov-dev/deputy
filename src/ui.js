@@ -16,6 +16,7 @@ export class UI {
     this.mapSelected = "";
     this.leafletKind = "preview";
     this.leafletMode = "hand";
+    this.leafletTarget = {};
     this.modals = {}; // name -> {dim, panel, body, ...}
 
     game.onState.push(() => this.refreshHud());
@@ -223,13 +224,15 @@ export class UI {
 
   canHand() {
     const hasPromises = this.game.promises.some((p) => ["promised", "progress", "completed"].includes(p.status));
-    return this.game.isUnlocked("campaigning") && this.game.leaflets >= 50
-      && hasPromises && this.game.minutesLeft() >= 60;
+    return this.game.isUnlocked("campaigning") && this.game.leaflets >= 10
+      && hasPromises && this.game.minutesLeft() >= 6
+      && this.game.canHandTo(this.dlgNpc);
   }
 
   onHand() {
+    const npcId = this.dlgNpc;
     this.modals.dialog.dim.style.display = "none";
-    this.showLeaflets("confirm", "hand");
+    this.showLeaflets("confirm", "hand", { npcId });
   }
 
   onDlgChoice(opt) {
@@ -327,6 +330,11 @@ export class UI {
     if (n === 1) return "1 день";
     if (n < 5) return `${n} дня`;
     return `${n} дней`;
+  }
+
+  num(v) {
+    const n = Number(v) || 0;
+    return Number.isInteger(n) ? String(n) : n.toFixed(1);
   }
 
   dayRangeText(range) {
@@ -739,7 +747,7 @@ export class UI {
       }
       if (next.distributed) {
         this.chip(meta, `📨 ${next.distributed} листовок`);
-        this.chip(meta, `📄 у тебя ${g.leaflets}`, g.leaflets < 100 ? "warn" : "");
+        this.chip(meta, `📄 у тебя ${g.leaflets}`, g.leaflets < 10 ? "warn" : "");
       }
       if (next.info) this.chip(meta, "📓 подтвердить факт");
       if (next.flag) this.chip(meta, "🤝 нужна поддержка");
@@ -1208,14 +1216,14 @@ export class UI {
     const leafHead = this.el("div", "ph-card-head");
     leafHead.appendChild(this.el("span", "ph-loc-icon", "📨"));
     leafHead.appendChild(this.el("b", "", "Листовки"));
-    this.chip(leafHead, `📄 ${g.leaflets}`, g.leaflets >= 100 ? "ok" : "warn", "Листовок у тебя");
+    this.chip(leafHead, `📄 ${g.leaflets}`, g.leaflets >= 10 ? "ok" : "warn", "Листовок у тебя");
     leaf.appendChild(leafHead);
-    leaf.appendChild(this.el("div", "ph-desc", "Общие листовки напоминают обо всех твоих обещаниях. Посмотри, кому и сколько они дадут."));
+    leaf.appendChild(this.el("div", "ph-desc", "Общие листовки напоминают обо всех твоих обещаниях. В руки — 10, в ящик — 20."));
     const leafBtn = this.button(leaf, "📊 Как влияют листовки", () => {
       this.modals.phone.dim.style.display = "none";
       this.showLeaflets("preview", "hand");
     }, "ph-seg-btn ph-wide");
-    if (g.leaflets < 100) leafBtn.title = "Для раздачи нужно 100 листовок";
+    if (g.leaflets < 10) leafBtn.title = "Для раздачи нужно хотя бы 10 листовок";
     b.appendChild(leaf);
 
     this.section(b, "👥 Поддержка групп", `средняя ${avg}%`);
@@ -1325,9 +1333,10 @@ export class UI {
     });
   }
 
-  showLeaflets(kind = "preview", mode = "hand") {
+  showLeaflets(kind = "preview", mode = "hand", opts = {}) {
     this.leafletKind = kind;
     this.leafletMode = mode === "mass" ? "mass" : "hand";
+    this.leafletTarget = { ...(opts ?? {}) };
     this.drawLeaflets();
     this.modals.leaflets.dim.style.display = "";
   }
@@ -1351,7 +1360,10 @@ export class UI {
     this.chip(top, `📄 ${g.leaflets}`, "", "Листовок у тебя");
     this.chip(top, `📍 ${g.locationName(g.currentLocation)}`, "");
     if (this.leafletKind === "print") this.chip(top, "+100 листовок", "ok");
-    if (result) this.chip(top, `${info.icon} ${info.title}`, "gold");
+    if (result) {
+      this.chip(top, `−${info.amount} листовок`, "gold");
+      this.chip(top, `${info.icon} ${info.title}`, "gold");
+    }
     b.appendChild(top);
     if (result?.message) b.appendChild(this.el("div", "ph-desc", result.message.split("\n")[0]));
 
@@ -1375,12 +1387,13 @@ export class UI {
       b.appendChild(card);
     }
 
-    this.section(b, "📨 Как раздавать", result ? "" : "нажми, чтобы сравнить");
+    this.section(b, "📨 Как раздавать", result ? "" : "за один раз");
     const modes = this.el("div", "ph-leaf-modes");
     for (const id of ["hand", "mass"]) {
       const mi = g.leafletModeInfo(id);
       const active = id === mode;
-      const card = this.el("div", `ph-card ph-leaf-mode${active ? " current" : ""}`);
+      const lockedHere = this.leafletKind === "confirm" && !active;
+      const card = this.el("div", `ph-card ph-leaf-mode${active ? " current" : ""}${lockedHere ? " is-disabled" : ""}`);
       const head = this.el("div", "ph-card-head");
       head.appendChild(this.el("span", "ph-loc-icon", mi.icon));
       head.appendChild(this.el("b", "", mi.title));
@@ -1388,17 +1401,17 @@ export class UI {
       card.appendChild(head);
       const meta = this.el("div", "ph-chips");
       this.chip(meta, `⏱ ${mi.time} мин`);
-      this.chip(meta, `📄 ${mi.leaflets} листовок`);
+      this.chip(meta, `📄 ${mi.amount} листовок`);
       card.appendChild(meta);
       const stats = this.el("div", "ph-chips");
-      this.chip(stats, `🧠 +${mi.memory}…${mi.memoryHome}%`, "", "Память: обычная…своя территория");
-      this.chip(stats, `👁 +${mi.visibility}…${mi.visibilityHome}%`, "", "Заметность: обычная…своя территория");
-      this.chip(stats, `⭐ +${mi.support}…${mi.supportHome}%`, "", "Поддержка групп: обычная…своя территория");
+      this.chip(stats, `🧠 +${this.num(mi.memory)}…${this.num(mi.memoryHome)}%`, "", "Память: обычная…своя территория");
+      this.chip(stats, `👁 +${this.num(mi.visibility)}…${this.num(mi.visibilityHome)}%`, "", "Заметность: обычная…своя территория");
+      this.chip(stats, `⭐ +${this.num(mi.support)}…${this.num(mi.supportHome)}%`, "", "Поддержка групп: обычная…своя территория");
       card.appendChild(stats);
       card.appendChild(this.el("div", "ph-desc", id === "hand"
-        ? "Сильнее всего: вручение в руки. На своей территории темы — ещё сильнее."
-        : "Быстро и на широкий охват, но запоминают хуже. На своей территории темы — немного сильнее."));
-      if (!result) {
+        ? `${mi.amount} листовок в одни руки. Этому человеку — раз в день; зато эффект сильнее.`
+        : `${mi.amount} листовок в один ящик. Каждый ящик — раз в день; обходи несколько адресов.`));
+      if (this.leafletKind !== "result" && this.leafletKind !== "confirm") {
         card.addEventListener("click", () => {
           this.leafletMode = id;
           this.drawLeaflets();
@@ -1415,7 +1428,7 @@ export class UI {
     for (const t of targets) {
       const meta = this.topicMeta(t.topic);
       const active = t.status === "promised" || t.status === "progress";
-      const card = this.el("div", "ph-card");
+      const card = this.el("div", "ph-card ph-leaf-target");
       const head = this.el("div", "ph-card-head");
       head.appendChild(this.el("span", "ph-loc-icon", meta.icon));
       head.appendChild(this.el("b", "", t.title));
@@ -1425,11 +1438,11 @@ export class UI {
       card.appendChild(head);
       const meters = this.el("div", "ph-meters");
       this.meter(meters, "Память", t.memoryAfter, {
-        icon: "🧠", text: `${Math.round(t.memory)}→${Math.round(t.memoryAfter)}%`,
+        icon: "🧠", text: `${this.num(t.memory)}→${this.num(t.memoryAfter)}%`,
       });
       if (active) {
         this.meter(meters, "Заметность", t.visibilityAfter, {
-          icon: "👁", text: `${Math.round(t.visibility)}→${Math.round(t.visibilityAfter)}%`,
+          icon: "👁", text: `${this.num(t.visibility)}→${this.num(t.visibilityAfter)}%`,
         });
       }
       card.appendChild(meters);
@@ -1439,7 +1452,7 @@ export class UI {
           .filter((gm) => g.support.has(gm.key));
         const row = this.el("div", "ph-chips");
         if (groups.length && t.supportGain > 0) {
-          this.chip(row, `⭐ +${t.supportGain}%`, "gold", "Прирост поддержки каждой группы");
+          this.chip(row, `⭐ +${this.num(t.supportGain)}%`, "gold", "Прирост поддержки каждой группы");
           for (const gm of groups) this.chip(row, `${gm.icon} ${gm.name}`, "", gm.name);
         } else {
           this.chip(row, "⭐ поддержка не меняется", "warn");
@@ -1452,12 +1465,17 @@ export class UI {
     }
 
     if (this.leafletKind === "confirm") {
-      const lack = g.leaflets < 100
-        ? "Нужно 100 листовок — сначала напечатай в офисе."
+      const targetId = mode === "hand" ? String(this.leafletTarget?.npcId ?? "") : String(this.leafletTarget?.boxId ?? "");
+      const used = !!targetId && (mode === "hand" ? !g.canHandTo(targetId) : !g.canUseBox(targetId));
+      const lack = g.leaflets < info.amount
+        ? `Нужно ${info.amount} листовок — сначала напечатай в офисе.`
         : g.minutesLeft() < info.time ? `Не хватает времени: нужно ${info.time} мин.` : "";
-      if (lack) b.appendChild(this.el("div", "ph-block", "⛔ " + lack));
-      const btn = this.button(b, `${info.icon} ${info.title} · −100 листовок · ${info.time} мин`, () => this.onConfirmLeaflets(), "ph-seg-btn is-active ph-wide");
-      btn.disabled = !!lack || targets.length === 0;
+      if (used) b.appendChild(this.el("div", "ph-block", mode === "hand"
+        ? "⛔ Этому человеку ты уже вручал листовки сегодня. Приходи завтра."
+        : "⛔ В этот ящик ты уже кидал листовки сегодня. Найди другой."));
+      else if (lack) b.appendChild(this.el("div", "ph-block", "⛔ " + lack));
+      const btn = this.button(b, `${info.icon} ${info.title} · −${info.amount} листовок · ${info.time} мин`, () => this.onConfirmLeaflets(), "ph-seg-btn is-active ph-wide");
+      btn.disabled = !!lack || used || targets.length === 0;
     } else if (this.leafletKind === "result") {
       b.appendChild(this.el("div", "ph-muted", "Изменения уже применены."));
     } else {
@@ -1470,7 +1488,10 @@ export class UI {
   onConfirmLeaflets() {
     const g = this.game;
     const mode = this.leafletMode;
-    const msg = g.distribute(mode);
+    const msg = g.distribute(mode, {
+      npcId: this.leafletTarget?.npcId ?? "",
+      boxId: this.leafletTarget?.boxId ?? "",
+    });
     const dist = g.lastDistribution;
     this.drainUnlocksToasts();
     if (!dist) {

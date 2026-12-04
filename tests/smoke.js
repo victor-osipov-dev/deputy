@@ -111,15 +111,16 @@ gs.currentLocation = "city"; // дом дорог — улицы города
 const leafPreview = gs.leafletPreview("hand");
 const leafTarget = leafPreview.targets.find((t) => t.template === "p_roads_light");
 check("листовки показывают тему и район", !!leafTarget && leafTarget.topic === "roads" && leafTarget.home);
-check("прогноз памяти листовок", leafTarget?.memory === 50 && leafTarget?.memoryAfter === 85);
-check("прогноз заметности листовок", leafTarget?.visibility === 20 && leafTarget?.visibilityAfter === 65);
+check("прогноз памяти листовок", leafTarget?.memory === 50 && leafTarget?.memoryAfter === 53.5);
+check("прогноз заметности листовок", leafTarget?.visibility === 20 && leafTarget?.visibilityAfter === 24.5);
 gs.distribute("hand");
-check("итог раздачи сохранён для UI", gs.lastDistribution?.targets?.find((t) => t.template === "p_roads_light")?.memoryAfter === 85);
+check("итог раздачи сохранён для UI", gs.lastDistribution?.targets?.find((t) => t.template === "p_roads_light")?.memoryAfter === 53.5);
+check("листовки уходят партией 10", gs.leaflets === 90 && gs.distributedTotal === 10);
 let mem = 50;
 for (const p of gs.promises) {
   if (p.template === "p_roads_light") mem = p.memory ?? 50;
 }
-check("домашний бонус памяти", mem >= 85);
+check("домашний бонус памяти", mem >= 53);
 let uidLight = "";
 for (const p of gs.activePromises()) {
   if (p.template === "p_roads_light") uidLight = p.uid;
@@ -208,6 +209,20 @@ gd.money = 9999;
 gd.minutes = 8 * 60;
 gd.applyDialogue("doctor_elena", dmed, medOpt);
 check("повторный диалог не дублирует выполненное обещание", gd.promises.filter((p) => p.template === "p_hospital_meds").length === 1);
+
+// --- листовки: партии и лимит на адресата/ящик ---
+const gl = new GameState(D);
+gl.resetRun();
+gl.money = 9999;
+gl.printLeaflets();
+gl.makePromise("p_roads_light");
+gl.currentLocation = "city";
+const handMsg = gl.distribute("hand", { npcId: "assistant" });
+check("листовки в руки партией 10", handMsg.startsWith("📨") && gl.leaflets === 90 && gl.distributedTotal === 10);
+check("повторно тому же человеку нельзя", gl.distribute("hand", { npcId: "assistant" }).includes("уже вручал"));
+const massMsg = gl.distribute("mass", { boxId: "box1" });
+check("в ящик партией 20", massMsg.startsWith("📦") && gl.leaflets === 70 && gl.distributedTotal === 30);
+check("повторно в тот же ящик нельзя", gl.distribute("mass", { boxId: "box1" }).includes("уже кидал"));
 
 for (const line of results) console.log(line);
 const bad = results.filter((l) => l.startsWith("FAIL")).length;

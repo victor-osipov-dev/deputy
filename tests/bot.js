@@ -143,7 +143,7 @@ class Bot {
     }
     if (step.distributed) {
       if (g.distributedTotal >= Number(step.distributed)) return this.stepResult("ok");
-      if (g.leaflets < 100) {
+      if (g.leaflets < 10) {
         if (!this.travel("office")) return this.stepResult("sleep");
         const msg = g.printLeaflets();
         this.note(`print extra: ${msg.split("\n")[0]}`);
