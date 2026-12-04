@@ -121,6 +121,11 @@ for (const p of gs.activePromises()) {
 const moneyBefore = gs.money;
 check("выполнение освещения", gs.fulfillPromise(uidLight).startsWith("✅"));
 check("деньги списаны 400", gs.money === moneyBefore - 400);
+check("выполненное обещание повторно не дают", gs.makePromise("p_roads_light").includes("уже выполнено"));
+check("диалог не создаёт дубль выполненного", gs.makePromiseSilent("p_roads_light").includes("уже выполнено"));
+const dupesBefore = gs.promises.length;
+gs.promises.push({ ...gs.promises.find((p) => p.template === "p_roads_light"), uid: "pr_dup" });
+check("дубль выполненного вычищается", gs.dedupeCompletedPromises() === 1 && gs.promises.length === dupesBefore);
 
 // --- предсказание ---
 gs.day = 1;
@@ -183,6 +188,20 @@ gv.minutes = 19 * 60;
 gv.endDay();
 check("сильная кампания побеждает", !!gv.election.win);
 check("темы решены", (gv.election.resolved ?? []).includes("school"));
+
+// --- обещание одноразовое: повторный диалог после выполнения ---
+const gd = new GameState(D);
+gd.resetRun();
+gd.money = 9999;
+gd.minutes = 8 * 60;
+const dmed = gd.dialogueById("dlg_doctor");
+const medOpt = (dmed.options ?? []).find((o) => String(o.creates_promise ?? "") === "p_hospital_meds");
+gd.applyDialogue("doctor_elena", dmed, medOpt);
+gd.fulfillPromise(gd.activePromises()[0].uid);
+gd.money = 9999;
+gd.minutes = 8 * 60;
+gd.applyDialogue("doctor_elena", dmed, medOpt);
+check("повторный диалог не дублирует выполненное обещание", gd.promises.filter((p) => p.template === "p_hospital_meds").length === 1);
 
 for (const line of results) console.log(line);
 const bad = results.filter((l) => l.startsWith("FAIL")).length;

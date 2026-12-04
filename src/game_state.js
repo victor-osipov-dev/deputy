@@ -549,6 +549,23 @@ export class GameState {
       ?? null;
   }
 
+  // Старые сохранения могли накопить несколько «выполненных» копий одного
+  // обещания. Такое обещание одноразовое: лишние копии не должны попадать
+  // в поддержку и итоги выборов.
+  dedupeCompletedPromises() {
+    const seen = new Set();
+    const before = this.promises.length;
+    this.promises = this.promises.filter((p) => {
+      if (p.status !== "completed") return true;
+      const tid = String(p.template ?? "");
+      if (!tid) return true;
+      if (seen.has(tid)) return false;
+      seen.add(tid);
+      return true;
+    });
+    return before - this.promises.length;
+  }
+
   selectStrategy(id) {
     const plan = this.strategyById(id);
     if (!plan.id && !plan.title) return "Нет такого плана.";
@@ -1001,10 +1018,10 @@ export class GameState {
     if (this.gameOver) return "Игра окончена.";
     const t = this.templateById(tid);
     if (!t.id && !t.title) return "Нет такого обещания.";
-    for (const p of this.promises) {
-      if (p.template === tid && (p.status === "promised" || p.status === "progress")) {
-        return "Это обещание уже активно. Старые обещания не исчезают!";
-      }
+    const existing = this.promiseByTemplate(tid);
+    if (existing) {
+      if (existing.status === "completed") return "Это обещание уже выполнено — повторно его не дают.";
+      if (existing.status !== "broken") return "Это обещание уже активно. Старые обещания не исчезают!";
     }
     if (this.activePromises().length >= 8) return "Слишком много активных обещаний (8). Выполни старые!";
     this.uid += 1;
@@ -1037,10 +1054,10 @@ export class GameState {
     if (this.gameOver) return "";
     const t = this.templateById(tid);
     if (!t.id && !t.title) return "";
-    for (const p of this.promises) {
-      if (p.template === tid && (p.status === "promised" || p.status === "progress")) {
-        return "(это обещание уже дано)";
-      }
+    const existing = this.promiseByTemplate(tid);
+    if (existing) {
+      if (existing.status === "completed") return "(это обещание уже выполнено)";
+      if (existing.status !== "broken") return "(это обещание уже дано)";
     }
     if (this.activePromises().length >= 8) return "(слишком много обещаний — сначала выполни старые)";
     this.uid += 1;
@@ -1249,6 +1266,7 @@ export class GameState {
 
   runElection() {
     this.gameOver = true;
+    this.dedupeCompletedPromises();
     let completed = 0;
     let broken = 0;
     for (const p of this.promises) {
@@ -1388,6 +1406,7 @@ export class GameState {
     this.infoCollected = data.info ?? [];
     this.unlockedPromises = data.unlocked ?? [];
     this.promises = data.promises ?? [];
+    this.dedupeCompletedPromises();
     this.agenda = new Map(data.agenda ?? []);
     this.support = new Map(data.support ?? []);
     this.rel = new Map(data.rel ?? []);

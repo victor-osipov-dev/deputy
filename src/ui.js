@@ -194,10 +194,17 @@ export class UI {
     m.opts.innerHTML = "";
     for (const opt of this.dlgData.options ?? []) {
       const lock = this.game.relGate(opt, this.dlgNpc);
-      let text = String(opt.text ?? "...");
+      const text = String(opt.text ?? "...");
+      const pid = String(opt.creates_promise ?? "");
+      const existing = pid ? this.game.promiseByTemplate(pid) : null;
+      const closed = existing && existing.status !== "broken";
       const b = document.createElement("button");
       b.className = "btn";
-      if (lock !== "") {
+      if (closed) {
+        const mark = existing.status === "completed" ? "✅" : "📝";
+        b.textContent = `${mark} ${text} — уже ${existing.status === "completed" ? "выполнено" : "дано"}`;
+        b.disabled = true;
+      } else if (lock !== "") {
         b.textContent = `🔒 ${text} (${lock})`;
         b.disabled = true;
       } else {
