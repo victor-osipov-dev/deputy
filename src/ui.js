@@ -1045,7 +1045,8 @@ export class UI {
     for (const tid of this.game.unlockedPromises) {
       const t = this.game.templateById(String(tid));
       if (!t.title) continue;
-      const dup = this.game.promises.some((p) => p.template === tid && ["promised", "progress", "completed"].includes(p.status));
+      const dup = this.game.promises.some((p) => String(p.template ?? "") === String(tid)
+        && ["promised", "progress", "completed"].includes(String(p.status ?? "")));
       if (dup) continue;
       out.push(t);
     }
