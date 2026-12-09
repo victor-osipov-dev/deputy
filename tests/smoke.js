@@ -224,6 +224,29 @@ const massMsg = gl.distribute("mass", { boxId: "box1" });
 check("в ящик партией 20", massMsg.startsWith("📦") && gl.leaflets === 70 && gl.distributedTotal === 30);
 check("повторно в тот же ящик нельзя", gl.distribute("mass", { boxId: "box1" }).includes("уже кидал"));
 
+// --- вечерний фидбэк: что получилось и что нет ---
+const gf = new GameState(D);
+gf.resetRun();
+gf.money = 9999;
+gf.minutes = 8 * 60;
+gf.makePromiseSilent("p_roads_light");
+const gfPromise = gf.promises.find((p) => p.template === "p_roads_light");
+gf.fulfillPromise(gfPromise.uid);
+gf.endDay();
+check("фидбэк дня сформирован", gf.lastDayFeedback?.day === 1);
+check("фидбэк: выполненное обещание в плюсах", (gf.lastDayFeedback?.good ?? []).some((x) => String(x.title).includes("Выполнено")));
+check("фидбэк: счётчик выполненных", gf.lastDayFeedback?.stats?.completed === 1);
+check("фидбэк: снимок нового дня обновлён", gf.dayStart?.printed === gf.printedTotal);
+
+const gb = new GameState(D);
+gb.resetRun();
+gb.minutes = 19 * 60;
+gb.makePromiseSilent("p_hospital_meds");
+gb.promises[0].deadline = 1;
+gb.endDay();
+check("фидбэк: просрочка в минусах", (gb.lastDayFeedback?.bad ?? []).some((x) => String(x.title).includes("Не успел")));
+check("просроченное обещание помечено днём", gb.promises[0].status === "broken" && gb.promises[0].broken_day === 1);
+
 for (const line of results) console.log(line);
 const bad = results.filter((l) => l.startsWith("FAIL")).length;
 console.log(`ИТОГ: ${results.length - bad}/${results.length} passed`);

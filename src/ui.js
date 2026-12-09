@@ -37,6 +37,7 @@ export class UI {
     this.buildDialog();
     this.buildPhone();
     this.buildLeaflets();
+    this.buildSleep();
     this.buildNight();
     this.buildElection();
     this.buildMenu();
@@ -1512,6 +1513,67 @@ export class UI {
 
   // ---------- ночь / выборы / меню ----------
 
+  buildSleep() {
+    this.modal("sleep", 560, (m) => {
+      m.title = this.label(m.box, "🛏 Лечь спать?", 24);
+      m.bodyEl = this.body(m, 17);
+      m.bodyEl.classList.add("ph-body");
+      const foot = this.el("div", "ph-foot ph-sleep-foot");
+      this.button(foot, "Ещё поработать", () => { m.dim.style.display = "none"; }, "ph-seg-btn");
+      this.button(foot, "🛏 Лечь спать", () => {
+        m.dim.style.display = "none";
+        this.world._afterAction(this.game.endDay());
+      }, "ph-seg-btn is-active");
+      m.box.appendChild(foot);
+    });
+  }
+
+  askSleep() {
+    if (this.game.gameOver) return;
+    const m = this.modals.sleep;
+    const g = this.game;
+    const b = m.bodyEl;
+    b.innerHTML = "";
+
+    const left = Math.max(0, g.minutesLeft());
+    const hours = Math.floor(left / 60);
+    const mins = left % 60;
+    const chips = this.el("div", "ph-chips");
+    this.chip(chips, `📅 день ${g.day}/7`);
+    this.chip(chips, `🕗 ${g.timeStr()}`);
+    this.chip(chips, left > 0 ? `осталось ${hours} ч ${mins} мин` : "день уже закончился", left > 0 ? "warn" : "");
+    b.appendChild(chips);
+
+    b.appendChild(this.el("div", "ph-desc", g.day >= 7
+      ? "После этой ночи — выборы. День закончится, и город подведёт итог твоей недели."
+      : "День закончится, время перейдёт на утро. Всё, что не успел, останется на завтра или сорвётся."));
+
+    const urgent = g.activePromises().filter((p) => Number(p.deadline) <= g.day + 1);
+    if (urgent.length) {
+      this.section(b, "⚠ Успеть до дедлайна", `${urgent.length}`);
+      const card = this.el("div", "ph-card ph-sleep-warn");
+      for (const p of urgent) {
+        const row = this.el("div", "ph-sleep-row");
+        row.appendChild(this.el("span", "", "⏳"));
+        row.appendChild(this.el("span", "", `«${p.title}» — до дня ${p.deadline}`));
+        card.appendChild(row);
+      }
+      b.appendChild(card);
+    }
+    if (g.paperUnread()) {
+      b.appendChild(this.el("div", "ph-sleep-note", "📰 Газета ещё не прочитана — там подсказка о завтрашней повестке."));
+    }
+    if (g.leaflets > 0) {
+      b.appendChild(this.el("div", "ph-sleep-note", `📄 У тебя осталось ${g.leaflets} листовок.`));
+    }
+    const plan = g.selectedStrategy();
+    const next = plan.id ? g.strategyNextStep(plan) : null;
+    if (next) {
+      b.appendChild(this.el("div", "ph-sleep-note", `🧭 Следующий шаг плана: ${next.title ?? ""} (${this.dayRangeText(next.day)}).`));
+    }
+    m.dim.style.display = "";
+  }
+
   buildNight() {
     this.modal("night", 660, (m) => {
       m.title = this.label(m.box, "", 24);
@@ -1541,6 +1603,9 @@ export class UI {
     this.chip(chips, `📝 обещаний: ${made.length}`, made.length ? "gold" : "");
     this.chip(chips, `📅 завтра: ${tom.length}`, tom.length ? "warn" : "");
     b.appendChild(chips);
+
+    const fb = this.game.lastDayFeedback;
+    if (fb && Number(fb.day) === Number(day)) this.renderDayFeedback(b, fb);
 
     if (learned.length) {
       this.section(b, "📚 Что ты узнал", "");
@@ -1630,6 +1695,52 @@ export class UI {
     m.dim.style.display = "";
   }
 
+  renderDayFeedback(parent, fb) {
+    const tone = fb.verdict?.tone ?? "warn";
+    const box = this.el("div", `ph-day-feedback ${tone}`);
+    const head = this.el("div", "ph-day-head");
+    head.appendChild(this.el("span", "ph-day-emoji", fb.verdict?.icon ?? "🌤"));
+    const title = this.el("div", "ph-day-title");
+    title.appendChild(this.el("b", "", fb.verdict?.title ?? "Итоги дня"));
+    title.appendChild(this.el("div", "ph-muted", `День ${fb.day}: что получилось, а что нет`));
+    head.appendChild(title);
+    box.appendChild(head);
+
+    const stats = this.el("div", "ph-chips");
+    const st = fb.stats ?? {};
+    this.chip(stats, `✅ выполнено: ${st.completed ?? 0}`, st.completed ? "ok" : "");
+    this.chip(stats, `📓 узнано: ${st.learned ?? 0}`, st.learned ? "ok" : "");
+    this.chip(stats, `📝 новых обещаний: ${st.made ?? 0}`, "");
+    if (st.printed) this.chip(stats, `🖨 напечатано: ${st.printed}`, "ok");
+    if (st.gave) this.chip(stats, `📨 роздано: ${st.gave}`, "ok");
+    if (st.supportDelta) {
+      this.chip(stats, `⭐ поддержка: ${st.supportDelta > 0 ? "+" : ""}${st.supportDelta}%`,
+        st.supportDelta > 0 ? "ok" : "warn");
+    }
+    box.appendChild(stats);
+
+    const grid = this.el("div", "ph-feedback");
+    const col = (heading, items, cls, empty) => {
+      const c = this.el("div", `ph-fb-col ${cls}`);
+      c.appendChild(this.el("div", "ph-fb-title", heading));
+      if (!items.length) c.appendChild(this.el("div", "ph-muted", empty));
+      for (const it of items) {
+        const row = this.el("div", "ph-fb-item");
+        row.appendChild(this.el("span", "ph-fb-icon", it.icon ?? "•"));
+        const txt = this.el("div", "ph-fb-text");
+        txt.appendChild(this.el("b", "", it.title ?? ""));
+        if (it.detail) txt.appendChild(this.el("div", "ph-muted", it.detail));
+        row.appendChild(txt);
+        c.appendChild(row);
+      }
+      grid.appendChild(c);
+    };
+    col("✅ Получилось", fb.good ?? [], "good", "Без заметных успехов.");
+    col("⚠ Не получилось", fb.bad ?? [], "bad", "Провалов нет.");
+    box.appendChild(grid);
+    parent.appendChild(box);
+  }
+
   buildElection() {
     this.modal("election", 680, (m) => {
       this.label(m.box, "🗳 Выборы", 24);
@@ -1671,6 +1782,9 @@ export class UI {
     stat("Провалено", e.broken ?? 0, (e.broken ?? 0) > 0 ? "ph-bad" : "");
     hero.appendChild(stats);
     b.appendChild(hero);
+
+    const fb = this.game.lastDayFeedback;
+    if (fb && Number(fb.day) === Number(this.game.day)) this.renderDayFeedback(b, fb);
 
     const res = e.resolved ?? [];
     this.section(b, "✅ Решённые проблемы", `${res.length}`);

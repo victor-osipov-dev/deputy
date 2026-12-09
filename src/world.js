@@ -1083,7 +1083,7 @@ export class World {
         this._afterAction("");
         break;
       case "bed":
-        this._afterAction(this.game.endDay());
+        this.ui.askSleep();
         break;
       case "board":
         this.ui.toast(this.boardText());

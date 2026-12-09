@@ -876,17 +876,20 @@ export class GameState {
 
   endDay() {
     // итоги вечера + переход
+    const endedDay = this.day;
+    const feedback = this.dayFeedback(endedDay);
     const summary = this.eveningSummary();
     if (this.day >= MAX_DAY) {
       this.runElection();
       this.justSlept = true;
       this.lastNight = summary;
+      this.lastDayFeedback = feedback;
       return summary;
     }
     this.day += 1;
     this.minutes = DAY_START_MIN;
     this.applyDayEvents(this.day);
-    this.expirePromises();
+    this.expirePromises(endedDay);
     // растворение внимания
     for (const k of Array.from(this.agenda.keys())) {
       this.agenda.set(k, Math.max(5, (this.agenda.get(k) ?? 0) - 3));
@@ -897,10 +900,12 @@ export class GameState {
     if (this.day >= 4 && this.unlockMechanic("agenda_view")) this.morningNotes.push(this.mechToast("agenda_view"));
     if (this.day >= 5 && this.unlockMechanic("budget")) this.morningNotes.push(this.mechToast("budget"));
     for (const f of this.onDayStarted) f(this.day);
+    this.dayStart = this.daySnapshot();
     this.stateChanged();
     this.checkTutorial();
     this.justSlept = true;
     this.lastNight = summary;
+    this.lastDayFeedback = feedback;
     return summary;
   }
 
@@ -915,6 +920,137 @@ export class GameState {
     if (urgent.length > 0) lines.push("⚠ К дедлайну близко:\n• " + this.sj("\n• ", urgent));
     else lines.push("Обещания под контролем.");
     return this.sj("\n", lines);
+  }
+
+  // Снимок показателей на начало дня: по нему считается вечерний фидбэк.
+  daySnapshot() {
+    return {
+      printed: this.printedTotal,
+      distributed: this.distributedTotal,
+      money: this.money,
+      leaflets: this.leaflets,
+      support: [...this.support.entries()],
+      agenda: [...this.agenda.entries()],
+    };
+  }
+
+  avgSupportOf(entries) {
+    let sum = 0;
+    let n = 0;
+    for (const [, v] of entries) { sum += Number(v) || 0; n += 1; }
+    return n ? sum / n : 0;
+  }
+
+  // Что получилось и что нет за закончившийся день. Вызывать до перехода на новый день.
+  dayFeedback(day = this.day) {
+    const ds = this.dayStart ?? {};
+    const good = [];
+    const bad = [];
+
+    const completed = this.promises.filter((p) => String(p.status) === "completed" && Number(p.completed_day) === day);
+    const learned = this.infosOfDay(day);
+    const made = this.promisesOfDay(day);
+    const printed = Math.max(0, this.printedTotal - Number(ds.printed ?? this.printedTotal));
+    const gave = Math.max(0, this.distributedTotal - Number(ds.distributed ?? this.distributedTotal));
+    const startSupport = new Map(ds.support ?? []);
+    const supportDelta = Math.round((this.avgSupportOf(this.support) - this.avgSupportOf(startSupport)) * 10) / 10;
+
+    for (const p of completed) {
+      const groups = (p.audience ?? []).map((g) => this.GROUP_NAMES.get(String(g)) ?? String(g));
+      good.push({
+        icon: "✅",
+        title: `Выполнено: «${p.title}»`,
+        detail: groups.length ? `Поддержка выросла: ${this.sj(", ", groups)}.` : "Обещание закрыто.",
+      });
+    }
+    if (learned.length) {
+      good.push({
+        icon: "📓",
+        title: `Узнал ${learned.length} ${learned.length === 1 ? "факт" : learned.length < 5 ? "факта" : "фактов"}`,
+        detail: "Эти сведения пригодятся в разговорах и прогнозах.",
+      });
+    }
+    if (printed > 0) {
+      good.push({ icon: "🖨", title: `Напечатал ${printed} листовок`, detail: "Кампания обеспечена материалом." });
+    }
+    if (gave > 0) {
+      good.push({ icon: "📨", title: `Раздал ${gave} листовок`, detail: "Город вспоминает твои обещания." });
+    }
+    if (made.length) {
+      good.push({
+        icon: "📝",
+        title: `Взял ${made.length} ${made.length === 1 ? "обещание" : made.length < 5 ? "обещания" : "обещаний"}`,
+        detail: "Теперь главное — успеть к дедлайнам.",
+      });
+    }
+    if (supportDelta >= 1) {
+      good.push({ icon: "⭐", title: `Поддержка выросла на +${supportDelta}%`, detail: "Жители заметили дела, а не слова." });
+    }
+    const plan = this.selectedStrategy();
+    if (plan.id) {
+      const steps = this.strategySteps(plan);
+      if (steps.length > 0 && steps.every((s) => s.done)) {
+        good.push({ icon: "🧭", title: "План дня выполнен", detail: `«${plan.title}» закрыт полностью.` });
+      }
+    }
+
+    const dueToday = this.activePromises().filter((p) => Number(p.deadline) <= day);
+    for (const p of dueToday) {
+      bad.push({
+        icon: "❌",
+        title: `Не успел: «${p.title}»`,
+        detail: `Дедлайн был день ${p.deadline}. Обещание сорвётся, поддержка упадёт.`,
+      });
+    }
+    const dueTomorrow = this.activePromises().filter((p) => Number(p.deadline) === day + 1);
+    for (const p of dueTomorrow) {
+      bad.push({ icon: "⏳", title: `Завтра дедлайн: «${p.title}»`, detail: "Остался один день — начни с него утром." });
+    }
+    if (this.paperUnread()) {
+      bad.push({ icon: "📰", title: "Газета не прочитана", detail: "Пропустил подсказку о завтрашней повестке." });
+    }
+    if (gave === 0 && this.leaflets > 0 && this.isUnlocked("campaigning")) {
+      bad.push({ icon: "📄", title: `Листовки не розданы: ${this.leaflets} шт.`, detail: "Напомни о себе — иначе материалы лежат зря." });
+    }
+    if (supportDelta <= -1) {
+      bad.push({ icon: "📉", title: `Поддержка упала на ${supportDelta}%`, detail: "Провалы и бездействие запоминаются." });
+    }
+    if (this.minutesLeft() >= 120) {
+      const hours = Math.floor(this.minutesLeft() / 60);
+      bad.push({ icon: "🕗", title: `День закончился рано: осталось ${hours} ч`, detail: "Можно было успеть ещё одно дело." });
+    }
+    for (const [tid, v] of [...this.agenda.entries()].filter(([, val]) => Number(val) >= 70).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 2)) {
+      bad.push({
+        icon: "🔥",
+        title: `${this.topicIcon(tid)} ${this.topicName(tid)}: ${Math.round(v)}%`,
+        detail: "Проблема обостряется — о ней говорят в городе.",
+      });
+    }
+    const next = plan.id ? this.strategyNextStep(plan) : null;
+    if (next?.late) {
+      bad.push({ icon: "🧭", title: "План отстаёт", detail: `Просрочен шаг: ${next.title ?? "следующий"}.` });
+    }
+
+    const verdict = completed.length > 0 || (good.length >= 2 && bad.length === 0)
+      ? { tone: "good", icon: "🌟", title: "Сильный день" }
+      : bad.length > good.length
+        ? { tone: "bad", icon: "🌧", title: "Тяжёлый день" }
+        : { tone: "warn", icon: "🌤", title: "Ровный день" };
+
+    return {
+      day,
+      verdict,
+      good: good.slice(0, 8),
+      bad: bad.slice(0, 7),
+      stats: {
+        learned: learned.length,
+        made: made.length,
+        completed: completed.length,
+        printed,
+        gave,
+        supportDelta,
+      },
+    };
   }
 
   agendaLine() {
@@ -940,10 +1076,11 @@ export class GameState {
     }
   }
 
-  expirePromises() {
+  expirePromises(forDay = this.day) {
     for (const p of this.promises) {
       if ((p.status === "promised" || p.status === "progress") && this.day > p.deadline) {
         p.status = "broken";
+        p.broken_day = forDay;
         for (const g of p.audience ?? []) {
           const gs = String(g);
           if (this.support.has(gs)) this.support.set(gs, Math.max(0, (this.support.get(gs) ?? 0) - 8));
@@ -1111,6 +1248,7 @@ export class GameState {
       if (this.minutesLeft() < (p.ftime ?? 0)) return "Не хватает времени сегодня. Приходи завтра.";
       this.money -= cost;
       p.status = "completed";
+      p.completed_day = this.day;
       const boost = 8;
       for (const g of p.audience ?? []) {
         const gs = String(g);
@@ -1447,6 +1585,7 @@ export class GameState {
       info_state: this.infoState, info_source: this.infoSource, info_day: this.infoDay,
       strategy: this.strategy, strategy_news: this.strategyNews, plan_intro: this.planIntroSeen,
       visited: this.visited, hints: this.hintsSeen, paper_seen: this.paperSeen,
+      day_start: this.dayStart,
     };
     try {
       ls.set(SAVE_KEY, JSON.stringify(data));
@@ -1506,6 +1645,8 @@ export class GameState {
     this.visited = data.visited ?? [];
     this.hintsSeen = data.hints ?? [];
     this.paperSeen = !!data.paper_seen;
+    this.dayStart = data.day_start ?? this.daySnapshot();
+    this.lastDayFeedback = null;
     this.lastDistribution = null;
     this.stateChanged();
     if (this.gameOver) for (const f of this.onGameEnded) f(!!this.election.win);
@@ -1558,6 +1699,8 @@ export class GameState {
     this.lastDistribution = null;
     this.justSlept = false;
     this.lastNight = "";
+    this.lastDayFeedback = null;
+    this.dayStart = this.daySnapshot();
     this.spawnOverride = null;
     this.stateChanged();
   }
