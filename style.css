@@ -184,6 +184,14 @@ html, body {
 .ed-row:hover { background: rgba(255,255,255,.12); }
 .ed-row.sel { background: rgba(255,220,90,.22); border-color: rgba(255,220,90,.7); }
 .ed-coords { color: #9fb8c9; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ed-layer { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px;
+  background: rgba(255,220,90,.10); border: 1px solid rgba(255,220,90,.35); font-size: 16px; }
+.ed-layer-title { color: #ffe08a; font-weight: 600; }
+.ed-layer b { min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; }
+.ed-layer button { width: 38px; height: 34px; font-size: 20px; line-height: 1; color: #fff; cursor: pointer;
+  background: rgba(90,90,140,.7); border: 1px solid var(--border); border-radius: 8px; }
+.ed-layer button:hover { background: rgba(120,120,170,.85); }
+#ed-layer-hint { margin-left: auto; color: #cfc7a0; font-size: 14px; }
 .ed-status { font-size: 16px; color: #b9b9c4; line-height: 1.35; }
 #ed-tip {
   position: fixed; pointer-events: none; z-index: 80;

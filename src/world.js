@@ -72,7 +72,13 @@ export class World {
     window.addEventListener("keydown", (e) => {
       if (e.repeat) return;
       const m = MAP[e.code];
-      if (m) { this.keys.add(m); if (this.editorActive) e.preventDefault(); return; }
+      if (m) {
+        // В редакторе стрелки двигают выбранный объект, а не панораму камеры.
+        if (this.editorActive && e.code.startsWith("Arrow")) { e.preventDefault(); return; }
+        this.keys.add(m);
+        if (this.editorActive) e.preventDefault();
+        return;
+      }
       if (this.editorActive) return; // в редакторе клавиши — редактору
       if (e.code === "KeyE" || e.code === "Space") {
         this.doInteract(this.target);
@@ -328,6 +334,8 @@ export class World {
         ref: o, remove: drop(c.obstacles, o),
         get: () => [o.x, o.y],
         set: (x, y) => { o.x = x; o.y = y; },
+        getLayer: () => this._layerOf(o),
+        setLayer: (v) => { o.layer = this._layerOf({ layer: v }); },
         bounds: () => ({ x: o.x, y: o.y, w: o.w, h: o.h }),
       });
     }
@@ -337,6 +345,8 @@ export class World {
         ref: p, remove: drop(c.props, p),
         get: () => [p.x, p.y],
         set: (x, y) => { p.x = x; p.y = y; },
+        getLayer: () => this._layerOf(p),
+        setLayer: (v) => { p.layer = this._layerOf({ layer: v }); },
         bounds: () => ({ x: p.x - 45, y: p.y - 55, w: 90, h: 90 }),
       });
     }
@@ -388,14 +398,14 @@ export class World {
     const c = this.conf;
     if (!c) return null;
     if (spec === "furniture") {
-      const o = { x, y, w: 160, h: 80, label: "Стол" };
+      const o = { x, y, w: 160, h: 80, label: "Стол", layer: 0 };
       (c.obstacles ?? (c.obstacles = [])).push(o);
       return o;
     }
     if (String(spec).startsWith("prop:")) {
       const kind = spec.slice(5);
       const LABEL = { printer: "Принтер", paper: "Газета", bed: "Кровать", info_board: "Стенд", flavor: "Декорация", exit: "Выход" };
-      const p = { id: `${kind}_${Date.now()}`, kind, x, y, label: LABEL[kind] ?? kind };
+      const p = { id: `${kind}_${Date.now()}`, kind, x, y, label: LABEL[kind] ?? kind, layer: 0 };
       if (kind === "info_board") p.topic = "school";
       if (kind === "flavor") p.text = "Осмотри объект";
       (c.props ?? (c.props = [])).push(p);
@@ -697,7 +707,10 @@ export class World {
   _furniture(o) {
     const r = { x: o.x, y: o.y, w: o.w, h: o.h };
     const label = String(o.label ?? "");
-    this.ylist.push({ y: r.y + r.h, draw: (ctx) => Tex.furnitureScene(ctx, label, r.x, r.y, r.w, r.h) });
+    this.ylist.push({
+      y: r.y + r.h, layer: this._layerOf(o),
+      draw: (ctx) => Tex.furnitureScene(ctx, label, r.x, r.y, r.w, r.h),
+    });
     this._solid(r.x, r.y, r.w, r.h);
   }
 
@@ -711,7 +724,7 @@ export class World {
     const sprite = Tex.propSprite(p);
     const sw = sprite.width;
     const sh = sprite.height;
-    this.ylist.push({ y: pos.y, draw: (ctx) => {
+    this.ylist.push({ y: pos.y, layer: this._layerOf(p), draw: (ctx) => {
       ctx.save();
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(sprite, Math.round(pos.x - sw / 2), Math.round(pos.y - sh));
@@ -729,6 +742,12 @@ export class World {
       ctx.fillText(lbl, pos.x, pos.y + 22);
       ctx.restore();
     });
+  }
+
+  // Слой объекта: больше — ближе к зрителю. Внутри одного слоя работает y-sort.
+  _layerOf(o) {
+    const n = Math.round(Number(o?.layer ?? 0));
+    return Number.isFinite(n) ? Math.max(-50, Math.min(50, n)) : 0;
   }
 
   _doorOut() {
@@ -1174,7 +1193,7 @@ export class World {
       } });
     }
 
-    const sorted = [...this.ylist].sort((a, b) => a.y - b.y);
+    const sorted = [...this.ylist].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.y - b.y);
     for (const it of sorted) it.draw(ctx);
     for (const fn of this.worldLabels) fn(ctx);
     for (let i = 0; i < temp; i += 1) this.ylist.pop(); // временные элементы: игрок и маркер

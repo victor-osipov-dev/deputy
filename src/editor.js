@@ -16,6 +16,8 @@ export class Editor {
     this.list = this.$("ed-list");
     this.tip = this.$("ed-tip");
     this.status = this.$("ed-status");
+    this.layerBox = this.$("ed-layer");
+    this.layerVal = this.$("ed-layer-val");
     this.bind();
   }
 
@@ -26,6 +28,8 @@ export class Editor {
     this.$("ed-close").addEventListener("click", () => this.setActive(false));
     this.$("ed-add").addEventListener("click", () => this.addSelected());
     this.addSel = this.$("ed-add-kind");
+    this.$("ed-layer-down").addEventListener("click", () => this.adjustLayer(-1));
+    this.$("ed-layer-up").addEventListener("click", () => this.adjustLayer(1));
 
     // Выбор карты: город или одно из помещений.
     this.mapSel = this.$("ed-map");
@@ -69,6 +73,12 @@ export class Editor {
       if (e.code === "Escape") {
         this.sel = null;
         this.refreshPanel();
+        e.preventDefault();
+        return;
+      }
+      // Alt+↑/↓: слой выбранного объекта (выше = поверх мебели).
+      if (e.altKey && (e.code === "ArrowUp" || e.code === "ArrowDown") && this.sel?.getLayer) {
+        this.adjustLayer(e.code === "ArrowUp" ? 1 : -1);
         e.preventDefault();
         return;
       }
@@ -229,6 +239,10 @@ export class Editor {
   refreshPanel() {
     if (!this.list) return;
     this.items = this.world.editorItems();
+    // После пересборки карты элементы создаются заново — находим выбранный по ссылке на данные.
+    if (this.sel) {
+      this.sel = this.items.find((it) => it.ref === this.sel.ref && it.kind === this.sel.kind) ?? null;
+    }
     this.list.innerHTML = "";
     for (const it of this.items) {
       const row = document.createElement("button");
@@ -237,7 +251,8 @@ export class Editor {
       const [x, y] = it.get();
       const coords = document.createElement("span");
       coords.className = "ed-coords";
-      coords.textContent = `${Math.round(x)}, ${Math.round(y)}`;
+      const layer = it.getLayer?.() ?? 0;
+      coords.textContent = `${Math.round(x)}, ${Math.round(y)}${layer ? ` · слой ${layer}` : ""}`;
       row.appendChild(coords);
       row.addEventListener("click", () => {
         this.sel = it;
@@ -246,7 +261,35 @@ export class Editor {
       });
       this.list.appendChild(row);
     }
+    this.refreshLayer();
     this.updateStatus();
+  }
+
+  refreshLayer() {
+    if (!this.layerBox) return;
+    const it = this.sel;
+    const has = !!(it && typeof it.getLayer === "function");
+    this.layerBox.classList.toggle("hidden", !has);
+    if (!has) return;
+    const v = it.getLayer();
+    if (this.layerVal) this.layerVal.textContent = String(v);
+    const hint = this.$("ed-layer-hint");
+    if (hint) hint.textContent = v > 0 ? "поверх мебели" : v < 0 ? "позади мебели" : "по y-sort";
+  }
+
+  adjustLayer(delta) {
+    const it = this.sel;
+    if (!it || typeof it.setLayer !== "function") {
+      this.toast("Выбери мебель или объект помещения");
+      return;
+    }
+    const next = Math.max(-50, Math.min(50, it.getLayer() + delta));
+    if (next === it.getLayer()) return;
+    this.pushHistory();
+    it.setLayer(next);
+    this.world.rebuildCurrent();
+    this.refreshPanel();
+    this.toast(`Слой ${next}: ${next > 0 ? "поверх мебели" : next < 0 ? "позади мебели" : "обычный y-sort"}`);
   }
 
   updateStatus() {
@@ -254,7 +297,8 @@ export class Editor {
     const where = this.world.mode === "city" ? "Город" : (this.world.conf?.name ?? this.world.mapId);
     if (this.sel) {
       const [x, y] = this.sel.get();
-      this.status.textContent = `${where}: ${this.sel.label} — ${Math.round(x)}, ${Math.round(y)} (стрелки — точнее, Shift — ×10)`;
+      const layerHint = typeof this.sel.getLayer === "function" ? " Alt+↑/↓ — слой." : "";
+      this.status.textContent = `${where}: ${this.sel.label} — ${Math.round(x)}, ${Math.round(y)} (стрелки — точнее, Shift — ×10).${layerHint}`;
     } else {
       this.status.textContent = `${where}. Клик — выбрать, тяни — двигать. Delete — удалить, Ctrl+Z — отменить.`;
     }
