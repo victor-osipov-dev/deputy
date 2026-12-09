@@ -4,10 +4,11 @@ import { GameState } from "./game_state.js";
 import { World } from "./world.js";
 import { UI } from "./ui.js";
 import { Editor } from "./editor.js";
+import { Autoplay } from "./autoplay.js";
 import { loadAtlas, loadUrban, clearTexCache } from "./tex.js";
 import { setupIsolatedSave, applyScene, installSceneUI } from "./test_scenes.js";
 
-const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies", "city", "interiors"];
+const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies", "dilemmas", "city", "interiors"];
 
 // DEV: ошибки видимы на скриншотах без консоли.
 window.addEventListener("error", (e) => {
@@ -91,6 +92,8 @@ async function main() {
 
   ui.init();
   world.attachInput();
+  // DEV/консоль: доступ к состоянию для отладки и плейтест-бота.
+  window.__deputy = { game, world, ui };
 
   // Изолированные сцены для ручной проверки (?scene=walk|talk|promises|campaign|cycle|election).
   const testScene = sceneId ? applyScene({ game, ui, id: sceneId, qs }) : null;
@@ -166,8 +169,16 @@ async function main() {
   }
 
   // Обычный запуск: короткий стартовый экран вместо мгновенного падения в мир.
-  const devLaunch = ["scene", "edit", "map", "pos", "phone", "show", "noscene"].some((k) => qs.has(k));
+  const devLaunch = ["scene", "edit", "map", "pos", "phone", "show", "noscene", "bot"].some((k) => qs.has(k));
   if (!devLaunch) ui.showStart();
+
+  // Плейтест-бот: физически играет в текущий мир и пишет отчёт (см. src/autoplay.js).
+  const botOn = qs.has("bot") && qs.get("bot") !== "0";
+  if (botOn) {
+    const bot = new Autoplay(game, world, ui, { qs });
+    window.__bot = bot;
+    setTimeout(() => bot.start(), 250);
+  }
 
   // Подсказка при входе (world_base._intro_hints).
   if (!devLaunch && game.seenHint("move")) {
@@ -183,7 +194,10 @@ async function main() {
     const h = canvas.clientHeight || window.innerHeight;
     if (!dynTex || dynTex.getSize().width !== w || dynTex.getSize().height !== h) fit();
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.1);
-    world.update(dt);
+    // Ускорение плейтеста: несколько обычных шагов за кадр. Игровая экономика
+    // не меняется — ходьба и время ускоряются вместе.
+    const steps = Math.max(1, Math.min(4, Math.round(world.timeScale || 1)));
+    for (let i = 0; i < steps; i += 1) world.update(dt);
     world.render(ctx);
     dynTex.update(true);
     scene.render();

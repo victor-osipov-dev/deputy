@@ -1,0 +1,143 @@
+{
+  "dilemmas": [
+    {
+      "id": "d_parents_school",
+      "day": 3,
+      "topic": "school",
+      "title": "Родители у входа в школу",
+      "desc": "Утром у школы собрались родители. Дети сидят по трое за партой, а учителя работают на износ. Решение нужно принять до обеда.",
+      "options": [
+        {
+          "id": "fund",
+          "text": "Выделить 300€ на ремонт и доплаты",
+          "money": -300,
+          "support": { "parents": 6, "teachers": 4, "pupils": 2 },
+          "agenda": { "school": 6 },
+          "result": "Родители выдохнули: деньги пошли на классы и доплаты учителям."
+        },
+        {
+          "id": "promise",
+          "text": "Пообещать решить вопрос на заседании",
+          "support": { "parents": 1, "teachers": -1 },
+          "agenda": { "school": 10 },
+          "creates_promise": "p_school_repair",
+          "result": "Люди записали обещание. Теперь всё зависит от заседания совета."
+        },
+        {
+          "id": "refuse",
+          "text": "Сослаться на расписанный бюджет",
+          "support": { "parents": -6, "teachers": -3 },
+          "agenda": { "school": 2 },
+          "result": "Родители ушли молча. Это молчание будет помнить весь город."
+        }
+      ]
+    },
+    {
+      "id": "d_council",
+      "day": 5,
+      "topic": "school",
+      "title": "Заседание совета",
+      "desc": "В мэрии делят остатки бюджета. На один вопрос денег хватит, но все хотят разного: школа, транспорт или понемногу всем.",
+      "options": [
+        {
+          "id": "school",
+          "text": "Продавить школьный проект",
+          "money": -250,
+          "support": { "parents": 5, "teachers": 5, "pupils": 2, "drivers": -3 },
+          "agenda": { "school": 8, "transport": -3 },
+          "creates_promise": "p_council_school",
+          "result": "Школа получила деньги. Водители запомнили, кого ты не поддержал."
+        },
+        {
+          "id": "transport",
+          "text": "Закрыть транспортный вопрос",
+          "money": -250,
+          "support": { "drivers": 7, "residents_outskirts": 5, "parents": -3 },
+          "agenda": { "transport": 8, "school": -3 },
+          "creates_promise": "p_council_transport",
+          "result": "Автобусы вышли на маршрут. Родители считают, что ты выбрал не тех."
+        },
+        {
+          "id": "compromise",
+          "text": "Компромисс: понемногу школе и транспорту",
+          "money": -400,
+          "support": { "parents": 2, "teachers": 2, "drivers": 3, "residents_outskirts": 2 },
+          "agenda": { "school": 3, "transport": 3 },
+          "creates_promise": "p_council_school",
+          "result": "Никто не получил всё, но все получили хоть что-то. Дороже, зато без обид."
+        },
+        {
+          "id": "defer",
+          "text": "Отложить решение: в казне пусто",
+          "support": { "parents": -3, "drivers": -3, "residents": -2 },
+          "agenda": { "school": 2, "transport": 2 },
+          "result": "Совет разошёлся ни с чем. Город понял: денег нет, а обещания остались."
+        }
+      ]
+    },
+    {
+      "id": "d_wasteland",
+      "day": 6,
+      "topic": "park",
+      "title": "Битва за пустырь",
+      "desc": "На пустыре митинг: семьи требуют парк, водители — парковку. Ограда уже покосилась, решение откладывать нельзя.",
+      "options": [
+        {
+          "id": "park",
+          "text": "Парк для семей",
+          "support": { "families": 6, "children": 5, "residents": 3, "drivers": -4 },
+          "agenda": { "park": 8, "transport": -2 },
+          "creates_promise": "p_park_build",
+          "result": "Дети получили место для игр. Водители обещали припомнить это на выборах."
+        },
+        {
+          "id": "parking",
+          "text": "Парковка для водителей",
+          "support": { "drivers": 7, "residents_outskirts": 3, "families": -4, "children": -3 },
+          "agenda": { "transport": 4, "park": -1 },
+          "creates_promise": "p_parking_build",
+          "result": "Машины наконец встали ровно. Семьи ушли с пустыря с пустыми руками."
+        },
+        {
+          "id": "playground",
+          "text": "Детская площадка и 20 мест для машин",
+          "money": -200,
+          "support": { "families": 3, "children": 2, "drivers": 2 },
+          "agenda": { "park": 4 },
+          "result": "Получилось тесно, зато и дети, и водители ушли довольными."
+        }
+      ]
+    },
+    {
+      "id": "d_hospital",
+      "day": 7,
+      "topic": "hospital",
+      "title": "Пункт на грани",
+      "desc": "Утро выборов. В медпункте заканчиваются лекарства, у двери очередь. Это последний шанс что-то изменить до голосования.",
+      "options": [
+        {
+          "id": "meds",
+          "text": "Найти 400€ на лекарства",
+          "money": -400,
+          "support": { "pensioners": 7, "doctors": 5, "families": 2 },
+          "agenda": { "hospital": 6 },
+          "result": "Машина с лекарствами успела до обеда. Очередь у пункта стала тише."
+        },
+        {
+          "id": "hold",
+          "text": "Попросить врачей продержаться до после выборов",
+          "support": { "pensioners": -5, "doctors": -4 },
+          "agenda": { "hospital": 4 },
+          "result": "Врачи кивнули и промолчали. Люди услышали это молчание по-своему."
+        },
+        {
+          "id": "remind",
+          "text": "Напомнить, что уже сделано для пункта",
+          "support": { "pensioners": -2, "doctors": -2, "residents": 1 },
+          "agenda": { "hospital": 2 },
+          "result": "Кто-то вспомнил твои дела. Кто-то — только пустые полки."
+        }
+      ]
+    }
+  ]
+}

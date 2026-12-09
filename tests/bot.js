@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies"];
+const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies", "dilemmas"];
 const D = {};
 for (const f of DATA_FILES) D[f] = JSON.parse(readFileSync(join(here, "../data", `${f}.json`), "utf8"));
 
@@ -37,6 +37,27 @@ class Bot {
   sleep() {
     if (this.g.gameOver) return;
     this.g.endDay();
+    this.resolveDilemma();
+  }
+
+  resolveDilemma() {
+    const g = this.g;
+    const d = g.pendingDilemma;
+    if (!d || g.gameOver) return;
+    const opts = (d.options ?? []).filter((o) => g.dilemmaAvailable(o));
+    const score = (o) => Object.values(o.support ?? {}).reduce((a, b) => a + Number(b), 0) + Number(o.money ?? 0) / 100;
+    const pick = opts.sort((a, b) => score(b) - score(a))[0];
+    if (!pick) return;
+    const before = new Set(g.promises.map((p) => p.uid));
+    g.resolveDilemma(String(pick.id));
+    this.note(`dilemma ${d.title}: ${pick.text}`);
+    // Решение может создать новое обещание — сразу закрываем его, если успеваем.
+    for (const p of g.promises) {
+      if (before.has(p.uid) || !(p.status === "promised" || p.status === "progress")) continue;
+      if (g.promiseBlockReason(p)) continue;
+      g.fulfillPromise(String(p.uid));
+      this.note(`fulfill ${p.title}: после дилеммы`);
+    }
   }
 
   travel(loc) {

@@ -81,6 +81,13 @@ html, body {
 .fx-float.good { color: #9df08a; }
 .fx-float.bad { color: #ff826f; }
 .fx-float.gold { color: #ffe17a; }
+#bot-status {
+  position: fixed; left: 10px; bottom: 10px; z-index: 60; max-width: min(720px, calc(100vw - 20px));
+  padding: 6px 10px; border-radius: 8px;
+  background: rgba(12, 16, 24, .9); border: 1px solid rgba(120, 200, 255, .45);
+  color: #cfe9ff; font-size: 16px; line-height: 1.3;
+  text-shadow: 1px 1px 0 rgba(0,0,0,.9); pointer-events: none;
+}
 .fx-flash { position: fixed; inset: 0; pointer-events: none; animation: fxflash .5s ease-out forwards; }
 .fx-flash.good { box-shadow: inset 0 0 110px rgba(110,220,120,.55); }
 .fx-flash.bad { box-shadow: inset 0 0 110px rgba(255,90,70,.55); }
@@ -346,6 +353,15 @@ html, body {
 }
 .ph-card.sel { border-color: #ffd54a; box-shadow: inset 0 0 0 1px rgba(255,213,74,.35); }
 .ph-card.current { background: rgba(255,213,74,.09); }
+.ph-dilemma-opt {
+  width: 100%; text-align: left; color: var(--text); font: inherit; cursor: pointer;
+  transition: border-color .12s, background .12s, transform .12s;
+}
+.ph-dilemma-opt:hover:not(:disabled) {
+  border-color: #ffd54a; background: rgba(255,213,74,.08); transform: translateY(-1px);
+}
+.ph-dilemma-opt:disabled { opacity: .5; cursor: not-allowed; }
+.ph-dilemma-title { font-size: 18px; font-weight: 700; color: #ffe0a0; margin-bottom: 2px; }
 .ph-loc { cursor: pointer; }
 .ph-card-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-bottom: 6px; }
 .ph-card-head b { font-size: 18px; }

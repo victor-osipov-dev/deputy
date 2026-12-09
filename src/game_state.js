@@ -703,6 +703,10 @@ export class GameState {
     if (!step) return "";
     const first = String(step.detail ?? step.title ?? "").split(". ")[0].trim();
     let hint = first.endsWith(".") ? first : `${first}.`;
+    if (step.npc && !this.npcWhere(String(step.npc)).loc) {
+      const n = this.npcById(String(step.npc));
+      hint += ` Сейчас ${n.name ?? "его"} нет на месте — обычно ${n.from ?? 8}:00–${n.to ?? 20}:00.`;
+    }
     if (step.promise) {
       const p = this.promiseByTemplate(step.promise);
       if (p && (p.status === "promised" || p.status === "progress")) {
@@ -718,6 +722,16 @@ export class GameState {
     if (!plan.id && !plan.title) return null;
     const next = this.strategyNextStep(plan);
     if (!next) {
+      const extra = this.activePromises().filter((p) => !this.promiseBlockReason(p));
+      if (extra.length) {
+        const p = extra.slice().sort((a, b) => Number(a.deadline ?? 9) - Number(b.deadline ?? 9))[0];
+        return {
+          id: `plan:${plan.id}:extra`,
+          title: `Выполни: «${p.title}»`,
+          hint: `Новое обещание после решения дня. Открой 📱 → Обещания и выполни до дня ${p.deadline}.`,
+          marker: { ui: "phone" },
+        };
+      }
       const conf = (this.D.interiors_layout?.office) ?? this.D.interiors?.office ?? {};
       const bed = (conf.props ?? []).find((x) => String(x.kind) === "bed") ?? { x: 220, y: 540 };
       return {
@@ -1070,10 +1084,83 @@ export class GameState {
         }
       }
     }
+    // Утренняя дилемма: одно решение в день, связанное с событием повестки.
+    const dilemma = (this.D.dilemmas?.dilemmas ?? []).find((d) =>
+      Number(d.day) === forDay && !this.dilemmasSeen.includes(String(d.id)));
+    if (dilemma) this.pendingDilemma = dilemma;
     // дороги после дня 5 дорожают
     if (forDay >= 6) {
       // цена обрабатывается в fulfill (наценка)
     }
+  }
+
+  dilemmaById(id) {
+    return (this.D.dilemmas?.dilemmas ?? []).find((d) => String(d.id) === String(id)) ?? null;
+  }
+
+  dilemmaOption(d, optionId) {
+    return (d?.options ?? []).find((o) => String(o.id) === String(optionId)) ?? null;
+  }
+
+  dilemmaAvailable(opt) {
+    if (!opt) return false;
+    const cost = Number(opt.money ?? 0);
+    return this.money + cost >= 0;
+  }
+
+  resolveDilemma(optionId) {
+    const d = this.pendingDilemma;
+    if (!d) return "Сейчас нет решения, которое нужно принять.";
+    const opt = this.dilemmaOption(d, optionId);
+    if (!opt) return "Нет такого варианта.";
+    if (!this.dilemmaAvailable(opt)) {
+      return `Не хватает денег: нужно ${Math.abs(Number(opt.money ?? 0))}€, есть ${this.money}€.`;
+    }
+    const changes = [];
+    const moneyDelta = Number(opt.money ?? 0);
+    if (moneyDelta !== 0) {
+      this.money += moneyDelta;
+      changes.push(`${moneyDelta > 0 ? "+" : ""}${moneyDelta}€`);
+    }
+    for (const [gid, delta] of Object.entries(opt.support ?? {})) {
+      const key = String(gid);
+      if (!this.support.has(key)) continue;
+      const before = this.support.get(key) ?? 30;
+      const after = Math.max(0, Math.min(100, before + Number(delta)));
+      this.support.set(key, after);
+      if (after !== before) {
+        const name = this.GROUP_NAMES.get(key) ?? key;
+        changes.push(`${name} ${after - before > 0 ? "+" : ""}${after - before}%`);
+      }
+    }
+    for (const [tid, delta] of Object.entries(opt.agenda ?? {})) {
+      const key = String(tid);
+      if (!this.agenda.has(key)) continue;
+      const before = this.agenda.get(key) ?? 15;
+      this.agenda.set(key, Math.max(5, Math.min(100, before + Number(delta))));
+    }
+    if (opt.creates_promise) {
+      const before = this.promises.length;
+      const msg = this.makePromiseSilent(String(opt.creates_promise));
+      if (this.promises.length > before) {
+        const p = this.promises[this.promises.length - 1];
+        changes.push(`📝 «${p.title}» до дня ${p.deadline}`);
+      } else if (msg) {
+        changes.push(`📝 ${msg}`);
+      }
+    }
+    this.dilemmasSeen.push(String(d.id));
+    this.lastDilemma = {
+      day: this.day,
+      title: String(d.title ?? ""),
+      option: String(opt.text ?? ""),
+      result: String(opt.result ?? ""),
+      changes,
+    };
+    this.pendingDilemma = null;
+    this.morningNotes.push(`⚖ ${d.title}: ${opt.text}`);
+    this.stateChanged();
+    return `${opt.result}${changes.length ? `\n\n${changes.join(" · ")}` : ""}`;
   }
 
   expirePromises(forDay = this.day) {
@@ -1630,6 +1717,7 @@ export class GameState {
       strategy: this.strategy, strategy_news: this.strategyNews, plan_intro: this.planIntroSeen,
       visited: this.visited, hints: this.hintsSeen, paper_seen: this.paperSeen,
       day_start: this.dayStart,
+      dilemmas_seen: this.dilemmasSeen, pending_dilemma: this.pendingDilemma?.id ?? "",
     };
     try {
       ls.set(SAVE_KEY, JSON.stringify(data));
@@ -1689,6 +1777,9 @@ export class GameState {
     this.visited = data.visited ?? [];
     this.hintsSeen = data.hints ?? [];
     this.paperSeen = !!data.paper_seen;
+    this.dilemmasSeen = Array.isArray(data.dilemmas_seen) ? data.dilemmas_seen.map(String) : [];
+    this.pendingDilemma = this.dilemmaById(data.pending_dilemma);
+    this.lastDilemma = null;
     this.dayStart = data.day_start ?? this.daySnapshot();
     this.lastDayFeedback = null;
     this.lastDistribution = null;
@@ -1737,6 +1828,9 @@ export class GameState {
     this.visited = [];
     this.hintsSeen = [];
     this.paperSeen = false;
+    this.dilemmasSeen = [];
+    this.pendingDilemma = null;
+    this.lastDilemma = null;
     this.morningNotes = [];
     this.timeBank = 0.0;
     this.lastUnlocks = [];

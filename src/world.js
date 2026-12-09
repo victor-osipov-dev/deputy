@@ -51,6 +51,7 @@ export class World {
     this.target = null;
     this.rngState = 12345; // _rng.seed = 12345 (для деревьев)
     this.keys = new Set();
+    this._npcHour = -1;
 
     this.view = { w: 1280, h: 720 };
     this.layout = null;      // раскладка города (редактируется редактором)
@@ -1139,6 +1140,29 @@ export class World {
     }
   }
 
+  // NPC появляются и уходят по часам. Карта строится один раз, поэтому без
+  // пересборки Зоя не появлялась в 10:00, даже если игрок ждал на районе.
+  // Пересобираем только когда меняется состав доступных людей (не каждый час).
+  refreshNpcsByHour() {
+    if (this.editorActive || this.game.gameOver || this.ui.blocksWorld()) return;
+    const hour = Math.floor(this.game.minutes / 60);
+    if (hour === this._npcHour) return;
+    this._npcHour = hour;
+    const want = new Set();
+    for (const n of this.game.D.npcs?.npcs ?? []) {
+      const where = this.game.npcWhere(String(n.id));
+      if (!where.loc) continue;
+      const loc = String(where.loc);
+      if (this.mode === "city" ? ["city", "district"].includes(loc) : loc === this.mapId) {
+        want.add(String(n.id));
+      }
+    }
+    const have = new Set((this.interact ?? []).filter((a) => a.kind === "npc").map((a) => String(a.npc)));
+    if (want.size === have.size && [...want].every((id) => have.has(id))) return;
+    if (this.mode === "city") this.rebuildCity();
+    else this.rebuildInterior();
+  }
+
   // После loadGame: пересобрать карту по currentLocation (аналог show_city в старом UI).
   gameOverRelaunch() {
     const loc = this.game.currentLocation;
@@ -1163,6 +1187,7 @@ export class World {
     }
     this._physics(dt);
     this._processTime(dt);
+    this.refreshNpcsByHour();
     this.findTarget();
     const t = this.target;
     if (t) this.ui.setPrompt(this.promptFor(t));

@@ -55,6 +55,7 @@ export class UI {
     this.buildElection();
     this.buildMenu();
     this.buildConfirm();
+    this.buildDilemma();
     this.buildStart();
     this.buildHelp();
   }
@@ -68,6 +69,7 @@ export class UI {
   modal(name, width, buildContent) {
     const dim = document.createElement("div");
     dim.className = "dim";
+    dim.dataset.modal = name;
     dim.style.display = "none";
     const panel = document.createElement("div");
     panel.className = "panel";
@@ -1742,6 +1744,7 @@ export class UI {
       this.button(m.box, "☀ Проснуться в офисе", () => {
         m.dim.style.display = "none";
         this.world.wakeHome();
+        this.maybeShowDilemma();
       });
     });
   }
@@ -1856,6 +1859,97 @@ export class UI {
     const hint = this.el("div", "ph-muted");
     hint.textContent = "Люди запоминают обещания. Проверь дедлайны в телефоне.";
     b.appendChild(hint);
+    m.dim.style.display = "";
+  }
+
+  buildDilemma() {
+    this.modal("dilemma", 640, (m) => {
+      m.title = this.label(m.box, "", 24);
+      m.bodyEl = this.body(m, 17);
+      m.bodyEl.classList.add("ph-body");
+    });
+  }
+
+  maybeShowDilemma() {
+    const d = this.game.pendingDilemma;
+    if (!d) return false;
+    this.showDilemma(d);
+    return true;
+  }
+
+  dilemmaEffects(opt) {
+    const row = this.el("div", "ph-chips");
+    const money = Number(opt.money ?? 0);
+    if (money !== 0) this.chip(row, `${money > 0 ? "+" : ""}${money}€`, money < 0 ? "bad" : "ok", "Деньги");
+    for (const [gid, delta] of Object.entries(opt.support ?? {})) {
+      const n = Number(delta);
+      if (!n) continue;
+      const gm = this.groupMeta(String(gid));
+      this.chip(row, `${gm.icon} ${gm.name} ${n > 0 ? "+" : ""}${n}%`, n > 0 ? "ok" : "bad");
+    }
+    for (const [tid, delta] of Object.entries(opt.agenda ?? {})) {
+      const n = Number(delta);
+      if (!n) continue;
+      const t = this.topicMeta(String(tid));
+      this.chip(row, `${t.icon} ${t.name} ${n > 0 ? "+" : ""}${n}`, n > 0 ? "gold" : "warn", "Повестка");
+    }
+    if (opt.creates_promise) {
+      const t = this.game.templateById(String(opt.creates_promise));
+      if (t.title) this.chip(row, `📝 ${t.title}`, "gold", "Появится новое обещание с дедлайном");
+    }
+    return row;
+  }
+
+  showDilemma(d) {
+    const m = this.modals.dilemma;
+    m.title.textContent = `⚖ ${String(d.title ?? "Решение дня")}`;
+    const b = m.bodyEl;
+    b.innerHTML = "";
+    const t = this.topicMeta(String(d.topic ?? ""));
+    const top = this.el("div", "ph-chips");
+    this.chip(top, `📅 день ${this.game.day}/7`, "gold");
+    this.chip(top, `${t.icon} ${t.name}`, "");
+    this.chip(top, `€${this.game.money}`, "", "Деньги");
+    b.appendChild(top);
+    b.appendChild(this.el("div", "ph-desc", String(d.desc ?? "")));
+    this.section(b, "Что выберешь?", "решение повлияет на поддержку групп");
+    for (const opt of d.options ?? []) {
+      const can = this.game.dilemmaAvailable(opt);
+      const card = this.el("button", "ph-card ph-dilemma-opt");
+      card.type = "button";
+      card.disabled = !can;
+      card.appendChild(this.el("div", "ph-dilemma-title", String(opt.text ?? "Вариант")));
+      card.appendChild(this.dilemmaEffects(opt));
+      if (!can) card.appendChild(this.el("div", "ph-block", `⛔ Не хватает денег: нужно ${Math.abs(Number(opt.money ?? 0))}€`));
+      card.addEventListener("click", () => {
+        const msg = this.game.resolveDilemma(String(opt.id));
+        if (!this.game.pendingDilemma && this.game.lastDilemma?.option === String(opt.text ?? "")) {
+          this.showDilemmaResult();
+        } else {
+          this.toast(msg);
+        }
+      });
+      b.appendChild(card);
+    }
+    m.dim.style.display = "";
+  }
+
+  showDilemmaResult() {
+    const m = this.modals.dilemma;
+    const r = this.game.lastDilemma;
+    if (!r) {
+      m.dim.style.display = "none";
+      return;
+    }
+    m.title.textContent = "⚖ Решение принято";
+    const b = m.bodyEl;
+    b.innerHTML = "";
+    b.appendChild(this.el("div", "ph-desc", String(r.result ?? "")));
+    const row = this.el("div", "ph-chips");
+    for (const c of r.changes ?? []) this.chip(row, c, String(c).includes("-") ? "bad" : "ok");
+    b.appendChild(row);
+    b.appendChild(this.el("div", "ph-muted", "Поддержка групп и повестка уже изменились. Это повлияет на выборы."));
+    this.button(b, "Продолжить день", () => { m.dim.style.display = "none"; }, "ph-seg-btn is-active ph-wide");
     m.dim.style.display = "";
   }
 
@@ -2044,6 +2138,7 @@ export class UI {
             const msg = this.game.loadGame();
             this.world.gameOverRelaunch();
             this.toast(msg);
+            this.maybeShowDilemma();
           },
         });
       });

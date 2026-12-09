@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies"];
+const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies", "dilemmas"];
 const D = {};
 for (const f of DATA_FILES) D[f] = JSON.parse(readFileSync(join(here, "../data", `${f}.json`), "utf8"));
 
@@ -261,6 +261,20 @@ check("прогноз выборов: выполненное обещание д
 const beforeJson = JSON.stringify(gc.promises);
 gc.campaignForecast();
 check("прогноз выборов не меняет обещания", JSON.stringify(gc.promises) === beforeJson);
+
+// --- утренние дилеммы ---
+const gdil = new GameState(D);
+gdil.resetRun();
+gdil.applyDayEvents(3);
+check("дилемма дня 3 появилась", gdil.pendingDilemma?.id === "d_parents_school");
+const dsupBefore = gdil.support.get("parents");
+const dmoneyBefore = gdil.money;
+const dmsg = gdil.resolveDilemma("fund");
+check("дилемма применяет эффект", gdil.support.get("parents") === dsupBefore + 6 && gdil.money === dmoneyBefore - 300);
+check("дилемма запомнена и закрыта", gdil.pendingDilemma === null && gdil.dilemmasSeen.includes("d_parents_school"));
+check("дилемма не повторяется", (gdil.applyDayEvents(3), gdil.pendingDilemma === null));
+check("дилемма возвращает результат", dmsg.includes("Родители"));
+check("у каждой дилеммы есть вариант без денег", (D.dilemmas.dilemmas ?? []).every((d) => (d.options ?? []).some((o) => Number(o.money ?? 0) >= 0)));
 
 for (const line of results) console.log(line);
 const bad = results.filter((l) => l.startsWith("FAIL")).length;

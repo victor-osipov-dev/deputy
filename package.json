@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node serve.js 8137",
     "test": "node tests/smoke.js",
-    "bot": "node tests/bot.js"
+    "bot": "node tests/bot.js",
+    "playtest": "node tools/playtest.mjs"
   }
 }
