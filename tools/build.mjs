@@ -81,9 +81,11 @@ fs.writeFileSync(path.join(outDir, "HOW_TO_RUN.txt"), `Депутат: 7 дне�
 Версия: ${version}
 
 1. Установите Node.js (если ещё нет): https://nodejs.org/
-2. Запустите start.cmd (Windows) или выполните в папке игры:
+2. Запустите start.cmd — он поднимет локальный сервер и откроет браузер.
+   Либо выполните вручную в этой папке:
       node serve.js 8137
-3. Откройте в браузере: http://localhost:8137
+   и откройте http://localhost:8137
+3. Чтобы остановить игру, закройте окно сервера "Deputy server".
 
 Почему не открыть index.html двойным щелчком?
 Игра загружает JSON-данные через fetch, а браузеры запрещают это для file://.
@@ -98,8 +100,12 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+start "Deputy server" /min node serve.js 8137
+timeout /t 2 /nobreak >nul
 start "" http://localhost:8137
-node serve.js 8137
+echo Сервер запущен: http://localhost:8137
+echo Чтобы остановить игру, закройте окно "Deputy server".
+timeout /t 3 /nobreak >nul
 `, "utf8");
 
 fs.writeFileSync(path.join(outDir, "start.sh"), `#!/usr/bin/env sh
