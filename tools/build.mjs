@@ -19,11 +19,17 @@ const outDir = path.join(distDir, name);
 const zipPath = path.join(distDir, `${name}.zip`);
 
 const FILES = ["index.html", "style.css", "README.md", "package.json", "serve.js"];
+const ENTRY = "assets/game/main.js";
+const FALLBACK = "src/main.js";
 
 function copy(rel, filter = null) {
-  const from = path.join(root, rel);
-  const to = path.join(outDir, rel);
-  if (!fs.existsSync(from)) throw new Error(`Нет обязательного файла: ${rel}`);
+  copyTo(rel, rel, filter);
+}
+
+function copyTo(fromRel, toRel, filter = null) {
+  const from = path.join(root, fromRel);
+  const to = path.join(outDir, toRel);
+  if (!fs.existsSync(from)) throw new Error(`Нет обязательного файла: ${fromRel}`);
   fs.cpSync(from, to, { recursive: true, filter: filter ?? undefined });
 }
 
@@ -45,11 +51,15 @@ function validate() {
       throw new Error(`Битый JSON в data/${f}: ${e.message}`);
     }
   }
-  const srcDir = path.join(outDir, "src");
-  for (const f of fs.readdirSync(srcDir)) {
-    if (!f.endsWith(".js")) continue;
-    execFileSync(process.execPath, ["--check", path.join(srcDir, f)], { stdio: "pipe" });
+  for (const rel of ["assets/game", "src"]) {
+    const srcDir = path.join(outDir, rel);
+    for (const f of fs.readdirSync(srcDir)) {
+      if (!f.endsWith(".js")) continue;
+      execFileSync(process.execPath, ["--check", path.join(srcDir, f)], { stdio: "pipe" });
+    }
   }
+  const html = fs.readFileSync(path.join(outDir, "index.html"), "utf8");
+  if (!html.includes(`./${ENTRY}`)) throw new Error("index.html не ссылается на основной модуль сборки");
 }
 
 function zip() {
@@ -73,9 +83,28 @@ function sizeText(bytes) {
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 for (const f of FILES) copy(f);
-copy("src");
+// Основной путь — assets/game (некоторые хостинги/WAF отдают 403 на /src/).
+// Копия src остаётся как запасной путь, если хостинг блокирует assets/game.
+copyTo("src", "assets/game");
+copyTo("src", "src");
 copy("data", (src) => !src.endsWith("city_layout.old.json"));
 copy("assets");
+
+// Модульная загрузка с запасным путём: если сервер запрещает одну папку,
+// игра пробует вторую. Если запрещены обе — показывает понятное сообщение.
+const indexPath = path.join(outDir, "index.html");
+let html = fs.readFileSync(indexPath, "utf8");
+const boot = `<script type="module">
+  const showBootError = () => {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:#11151d;color:#fff;font:17px/1.45 system-ui,Segoe UI,sans-serif;text-align:center";
+    box.innerHTML = "<div style='max-width:560px'><h1 style='color:#ffd54a;font-size:24px;margin:0 0 12px'>Не удалось загрузить игру</h1><p>Сервер вернул ошибку на файлы игры. Проверьте, что при загрузке на сайт попали папки <b>assets</b>, <b>src</b> и <b>data</b> целиком.</p><p style='color:#b9b9c4'>Если сайт находится в подпапке, откройте его по адресу с завершающим слешем: <b>/versions/99/</b></p></div>";
+    document.body.appendChild(box);
+  };
+  import("./${ENTRY}").catch(() => import("./${FALLBACK}")).catch(showBootError);
+</script>`;
+html = html.replace(/<script type="module" src="src\/main\.js"><\/script>/, boot);
+fs.writeFileSync(indexPath, html, "utf8");
 
 fs.writeFileSync(path.join(outDir, "HOW_TO_RUN.txt"), `Депутат: 7 дней до выборов
 Версия: ${version}
@@ -90,6 +119,11 @@ fs.writeFileSync(path.join(outDir, "HOW_TO_RUN.txt"), `Депутат: 7 дне�
 Почему не открыть index.html двойным щелчком?
 Игра загружает JSON-данные через fetch, а браузеры запрещают это для file://.
 Нужен локальный сервер — start.cmd запускает его без интернета.
+
+Загрузка на сайт:
+Копируйте ВСЮ папку целиком, сохраняя структуру: assets/, src/, data/,
+index.html и style.css. Если сайт лежит в подпапке (например /versions/99/),
+открывайте адрес с завершающим слешем: /versions/99/
 `, "utf8");
 
 fs.writeFileSync(path.join(outDir, "start.cmd"), `@echo off
@@ -118,7 +152,8 @@ fs.writeFileSync(path.join(outDir, "BUILD_INFO.json"), JSON.stringify({
   version,
   builtAt: new Date().toISOString(),
   commit: gitHash(),
-  entry: "index.html",
+  entry: ENTRY,
+  fallback: FALLBACK,
   start: "node serve.js 8137",
 }, null, 2) + "\n", "utf8");
 
