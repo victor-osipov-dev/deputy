@@ -274,7 +274,7 @@ export class Editor {
     const v = it.getLayer();
     if (this.layerVal) this.layerVal.textContent = String(v);
     const hint = this.$("ed-layer-hint");
-    if (hint) hint.textContent = v > 0 ? "поверх мебели" : v < 0 ? "позади мебели" : "по y-sort";
+    if (hint) hint.textContent = v > 0 ? "над мебелью" : v < 0 ? "под мебелью" : "по y-sort";
   }
 
   adjustLayer(delta) {
@@ -289,7 +289,7 @@ export class Editor {
     it.setLayer(next);
     this.world.rebuildCurrent();
     this.refreshPanel();
-    this.toast(`Слой ${next}: ${next > 0 ? "поверх мебели" : next < 0 ? "позади мебели" : "обычный y-sort"}`);
+    this.toast(`Слой ${next}: ${next > 0 ? "над мебелью" : next < 0 ? "под мебелью" : "обычный y-sort"}`);
   }
 
   updateStatus() {

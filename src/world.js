@@ -709,6 +709,7 @@ export class World {
     const label = String(o.label ?? "");
     this.ylist.push({
       y: r.y + r.h, layer: this._layerOf(o),
+      box: { x: r.x, y: r.y, w: r.w, h: r.h },
       draw: (ctx) => Tex.furnitureScene(ctx, label, r.x, r.y, r.w, r.h),
     });
     this._solid(r.x, r.y, r.w, r.h);
@@ -724,7 +725,7 @@ export class World {
     const sprite = Tex.propSprite(p);
     const sw = sprite.width;
     const sh = sprite.height;
-    this.ylist.push({ y: pos.y, layer: this._layerOf(p), draw: (ctx) => {
+    this.ylist.push({ y: pos.y, layer: this._layerOf(p), box: { x: pos.x - sw / 2, y: pos.y - sh, w: sw, h: sh }, draw: (ctx) => {
       ctx.save();
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(sprite, Math.round(pos.x - sw / 2), Math.round(pos.y - sh));
@@ -748,6 +749,48 @@ export class World {
   _layerOf(o) {
     const n = Math.round(Number(o?.layer ?? 0));
     return Number.isFinite(n) ? Math.max(-50, Math.min(50, n)) : 0;
+  }
+
+  // Порядок отрисовки. Слой поднимает объект над теми, с кем он пересекается,
+  // но не над персонажами: игрок и NPC сортируются по своим Y и остаются
+  // впереди, если стоят ниже предмета.
+  _sortYList(list) {
+    const objs = list.filter((it) => it.layer !== undefined && it.box);
+    if (objs.length === 0) return [...list].sort((a, b) => a.y - b.y);
+    const EPS = 0.001;
+    const key = new Map();
+    for (const it of objs) if (it.layer === 0) key.set(it, it.y);
+
+    const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x
+      && a.y < b.y + b.h && a.y + a.h > b.y;
+
+    // Положительные слои: поднимаем над пересекаемыми объектами нижних слоёв.
+    const above = objs.filter((it) => it.layer > 0)
+      .sort((a, b) => a.layer - b.layer || a.y - b.y);
+    for (const it of above) {
+      let k = it.y;
+      for (const other of objs) {
+        if (other === it || other.layer < 0 || other.layer >= it.layer) continue;
+        if (!hit(it.box, other.box)) continue;
+        k = Math.max(k, (key.get(other) ?? other.y) + EPS);
+      }
+      key.set(it, k);
+    }
+
+    // Отрицательные слои: опускаем под пересекаемые объекты верхних слоёв.
+    const below = objs.filter((it) => it.layer < 0)
+      .sort((a, b) => b.layer - a.layer || a.y - b.y);
+    for (const it of below) {
+      let k = it.y;
+      for (const other of objs) {
+        if (other === it || other.layer <= it.layer) continue;
+        if (!hit(it.box, other.box)) continue;
+        k = Math.min(k, (key.get(other) ?? other.y) - EPS);
+      }
+      key.set(it, k);
+    }
+
+    return [...list].sort((a, b) => (key.get(a) ?? a.y) - (key.get(b) ?? b.y) || a.y - b.y);
   }
 
   _doorOut() {
@@ -1193,7 +1236,7 @@ export class World {
       } });
     }
 
-    const sorted = [...this.ylist].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.y - b.y);
+    const sorted = this._sortYList(this.ylist);
     for (const it of sorted) it.draw(ctx);
     for (const fn of this.worldLabels) fn(ctx);
     for (let i = 0; i < temp; i += 1) this.ylist.pop(); // временные элементы: игрок и маркер
