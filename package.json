@@ -9,5 +9,8 @@
     "bot": "node tests/bot.js",
     "playtest": "node tools/playtest.mjs",
     "build": "node tools/build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

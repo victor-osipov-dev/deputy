@@ -1,14 +1,16 @@
 // Сборка статической версии игры: dist/deputy-<version>/ + zip-архив.
-// Запуск: node tools/build.mjs (или npm run build).
+// Запуск: npm install && npm run build.
 //
-// В сборку попадает только то, что нужно для игры: index.html, style.css,
-// src/, data/, assets/, serve.js и короткая инструкция. Тесты, tools, отчёты
-// плейтеста и старые бэкапы раскладки в архив не входят.
+// index.html — полностью автономная версия: Babylon, модули, данные и картинки
+// встроены внутрь HTML. Она не делает ни одного внешнего запроса и работает
+// даже в iframe с sandbox/строгими запретами каталогов (частая причина 403).
+// index-network.html — обычная модульная версия с отдельными файлами.
 
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { build as esbuild } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
@@ -19,8 +21,11 @@ const outDir = path.join(distDir, name);
 const zipPath = path.join(distDir, `${name}.zip`);
 
 const FILES = ["index.html", "style.css", "README.md", "package.json", "serve.js"];
-const ENTRY = "assets/game/main.js";
-const FALLBACK = "src/main.js";
+const DATA_INLINE = [
+  "locations", "topics", "infos", "npcs", "dialogues", "promises", "travel",
+  "events", "newspaper", "strategies", "dilemmas", "city", "interiors",
+  "city_layout", "interiors_layout",
+];
 
 function copy(rel, filter = null) {
   copyTo(rel, rel, filter);
@@ -59,7 +64,9 @@ function validate() {
     }
   }
   const html = fs.readFileSync(path.join(outDir, "index.html"), "utf8");
-  if (!html.includes(`./${ENTRY}`)) throw new Error("index.html не ссылается на основной модуль сборки");
+  if (!html.includes("__DEPUTY_DATA")) throw new Error("standalone index.html не содержит встроенных данных");
+  if (!html.includes("__DEPUTY_ASSETS")) throw new Error("standalone index.html не содержит встроенных картинок");
+  if (html.includes('src="src/main.js"')) throw new Error("standalone index.html всё ещё грузит внешний модуль");
 }
 
 function zip() {
@@ -80,31 +87,72 @@ function sizeText(bytes) {
     : `${Math.round(bytes / 1024)} КБ`;
 }
 
+function inlineData() {
+  const data = {};
+  for (const f of DATA_INLINE) {
+    const file = path.join(root, "data", `${f}.json`);
+    if (fs.existsSync(file)) data[f] = JSON.parse(fs.readFileSync(file, "utf8"));
+  }
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
+function dataUrl(rel) {
+  return `data:image/png;base64,${fs.readFileSync(path.join(root, rel)).toString("base64")}`;
+}
+
+function networkIndex(sourceHtml) {
+  const boot = `<script type="module">
+  const showBootError = () => {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:#11151d;color:#fff;font:17px/1.45 system-ui,Segoe UI,sans-serif;text-align:center";
+    box.innerHTML = "<div style='max-width:560px'><h1 style='color:#ffd54a;font-size:24px;margin:0 0 12px'>Не удалось загрузить игру</h1><p>Сервер вернул ошибку на файлы игры. Проверьте, что при загрузке на сайт попали папки <b>assets</b>, <b>src</b> и <b>data</b> целиком.</p><p style='color:#b9b9c4'>Попробуйте автономную версию <b>index.html</b> или откройте адрес с завершающим слешем.</p></div>";
+    document.body.appendChild(box);
+  };
+  import("./assets/game/main.js").catch(() => import("./src/main.js")).catch(showBootError);
+</script>`;
+  return sourceHtml.replace(/<script type="module" src="src\/main\.js"><\/script>/, () => boot);
+}
+
+function standaloneIndex(sourceHtml, css, babylon, bundle) {
+  const assets = {
+    mcAtlas: dataUrl("assets/mc_atlas.png"),
+    urban: dataUrl("assets/urban_tilemap.png"),
+  };
+  const boot = `<script>
+window.__DEPUTY_DATA = ${inlineData()};
+window.__DEPUTY_ASSETS = ${JSON.stringify(assets)};
+</script>
+<script>
+${bundle}
+</script>`;
+  return sourceHtml
+    .replace(/<link rel="stylesheet" href="style\.css">/, () => `<style>\n${css}\n</style>`)
+    .replace(/<script src="assets\/vendor\/babylon\.js"><\/script>/, () => `<script>\n${babylon}\n</script>`)
+    .replace(/<script type="module" src="src\/main\.js"><\/script>/, () => boot);
+}
+
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 for (const f of FILES) copy(f);
 // Основной путь — assets/game (некоторые хостинги/WAF отдают 403 на /src/).
-// Копия src остаётся как запасной путь, если хостинг блокирует assets/game.
+// Копия src остаётся как запасной путь для index-network.html.
 copyTo("src", "assets/game");
 copyTo("src", "src");
 copy("data", (src) => !src.endsWith("city_layout.old.json"));
 copy("assets");
 
-// Модульная загрузка с запасным путём: если сервер запрещает одну папку,
-// игра пробует вторую. Если запрещены обе — показывает понятное сообщение.
-const indexPath = path.join(outDir, "index.html");
-let html = fs.readFileSync(indexPath, "utf8");
-const boot = `<script type="module">
-  const showBootError = () => {
-    const box = document.createElement("div");
-    box.style.cssText = "position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;background:#11151d;color:#fff;font:17px/1.45 system-ui,Segoe UI,sans-serif;text-align:center";
-    box.innerHTML = "<div style='max-width:560px'><h1 style='color:#ffd54a;font-size:24px;margin:0 0 12px'>Не удалось загрузить игру</h1><p>Сервер вернул ошибку на файлы игры. Проверьте, что при загрузке на сайт попали папки <b>assets</b>, <b>src</b> и <b>data</b> целиком.</p><p style='color:#b9b9c4'>Если сайт находится в подпапке, откройте его по адресу с завершающим слешем: <b>/versions/99/</b></p></div>";
-    document.body.appendChild(box);
-  };
-  import("./${ENTRY}").catch(() => import("./${FALLBACK}")).catch(showBootError);
-</script>`;
-html = html.replace(/<script type="module" src="src\/main\.js"><\/script>/, boot);
-fs.writeFileSync(indexPath, html, "utf8");
+const sourceHtml = fs.readFileSync(path.join(outDir, "index.html"), "utf8");
+const css = fs.readFileSync(path.join(outDir, "style.css"), "utf8");
+const babylon = fs.readFileSync(path.join(outDir, "assets/vendor/babylon.js"), "utf8");
+const bundled = await esbuild({
+  entryPoints: [path.join(root, "src/main.js")],
+  bundle: true, write: false, format: "iife", platform: "browser",
+  target: ["es2020"], minify: true, legalComments: "none", charset: "utf8",
+});
+const bundle = bundled.outputFiles[0].text;
+
+fs.writeFileSync(path.join(outDir, "index-network.html"), networkIndex(sourceHtml), "utf8");
+fs.writeFileSync(path.join(outDir, "index.html"), standaloneIndex(sourceHtml, css, babylon, bundle), "utf8");
 
 fs.writeFileSync(path.join(outDir, "HOW_TO_RUN.txt"), `Депутат: 7 дней до выборов
 Версия: ${version}
@@ -116,14 +164,14 @@ fs.writeFileSync(path.join(outDir, "HOW_TO_RUN.txt"), `Депутат: 7 дне�
    и откройте http://localhost:8137
 3. Чтобы остановить игру, закройте окно сервера "Deputy server".
 
-Почему не открыть index.html двойным щелчком?
-Игра загружает JSON-данные через fetch, а браузеры запрещают это для file://.
-Нужен локальный сервер — start.cmd запускает его без интернета.
+index.html — автономная версия: весь код, данные и картинки внутри одного файла.
+Она работает в iframe и на хостингах, которые запрещают /src/ или /data/.
+Для автономной версии на сайт достаточно загрузить один index.html.
+index-network.html — обычная версия с отдельными файлами (для отладки).
 
 Загрузка на сайт:
-Копируйте ВСЮ папку целиком, сохраняя структуру: assets/, src/, data/,
-index.html и style.css. Если сайт лежит в подпапке (например /versions/99/),
-открывайте адрес с завершающим слешем: /versions/99/
+Копируйте ВСЮ папку целиком. Если сайт в iframe, укажите ему
+/versions/99/index.html (или просто /versions/99/).
 `, "utf8");
 
 fs.writeFileSync(path.join(outDir, "start.cmd"), `@echo off
@@ -152,8 +200,10 @@ fs.writeFileSync(path.join(outDir, "BUILD_INFO.json"), JSON.stringify({
   version,
   builtAt: new Date().toISOString(),
   commit: gitHash(),
-  entry: ENTRY,
-  fallback: FALLBACK,
+  entry: "index.html",
+  standalone: true,
+  bundleBytes: bundle.length,
+  networkFallback: "index-network.html",
   start: "node serve.js 8137",
 }, null, 2) + "\n", "utf8");
 
@@ -174,3 +224,4 @@ console.log("✅ Сборка готова");
 console.log(`   папка:  ${outDir} (${sizeText(folderBytes)})`);
 console.log(`   архив:  ${zipPath} (${sizeText(zipBytes)})`);
 console.log(`   версия: ${version}${gitHash() ? ` @ ${gitHash()}` : ""}`);
+console.log(`   standalone index.html: ${sizeText(fs.statSync(path.join(outDir, "index.html")).size)}`);

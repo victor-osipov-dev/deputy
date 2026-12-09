@@ -16,11 +16,13 @@ let urbanCv = null;
 const _cache = new Map();
 
 export async function loadAtlas(url = "assets/mc_atlas.png") {
+  // Standalone-сборка встраивает картинки data URL, чтобы не зависеть от путей.
+  const embedded = globalThis.__DEPUTY_ASSETS?.mcAtlas;
   atlasImg = await new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => res(img);
     img.onerror = rej;
-    img.src = url;
+    img.src = embedded ?? url;
   });
   atlasCv = document.createElement("canvas");
   atlasCv.width = atlasImg.width;
@@ -29,11 +31,12 @@ export async function loadAtlas(url = "assets/mc_atlas.png") {
 }
 
 export async function loadUrban(url = "assets/urban_tilemap.png") {
+  const embedded = globalThis.__DEPUTY_ASSETS?.urban;
   urbanImg = await new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => res(img);
     img.onerror = rej;
-    img.src = url;
+    img.src = embedded ?? url;
   });
   urbanCv = document.createElement("canvas");
   urbanCv.width = urbanImg.width;

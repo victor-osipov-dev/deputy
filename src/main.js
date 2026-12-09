@@ -19,6 +19,9 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 async function loadData() {
+  // Standalone-сборка кладёт данные прямо в HTML: никаких fetch и внешних путей,
+  // поэтому игра работает даже в sandbox-iframe и на хостингах с запретом /data/.
+  if (globalThis.__DEPUTY_DATA) return globalThis.__DEPUTY_DATA;
   const D = {};
   await Promise.all(DATA_FILES.map(async (f) => {
     const r = await fetch(`data/${f}.json`, { cache: "no-store" });
