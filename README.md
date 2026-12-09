@@ -18,6 +18,19 @@ node tests/smoke.js       # или: npm test
 
 Babylon.js лежит локально (`assets/vendor/babylon.js`, UMD с jsDelivr) — интернет не нужен.
 
+## Сборка и архив
+
+```bash
+npm run build
+# dist/deputy-1.0.0/       — готовая папка для запуска
+# dist/deputy-1.0.0.zip    — архив этой папки
+```
+
+В сборку входят `index.html`, `style.css`, `src/`, `data/`, `assets/`, `serve.js`,
+`README.md`, `start.cmd`/`start.sh`, `HOW_TO_RUN.txt` и `BUILD_INFO.json` с версией
+и коммитом. Тесты, tools, отчёты плейтеста и старые бэкапы раскладки не попадают
+в архив. Сборка проверяет все JSON и синтаксис JS перед упаковкой.
+
 ## Управление
 
 - WASD / стрелки — идти (на сенсорных экранах — левый джойстик)

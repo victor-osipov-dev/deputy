@@ -9,6 +9,7 @@ node_modules/
 # Генерируемые превью и локальные скриншоты
 city_preview*.png
 reports/
+dist/
 shot_*.png
 crop_*.png
 u_*.png
