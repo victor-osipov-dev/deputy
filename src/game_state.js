@@ -513,7 +513,7 @@ export class GameState {
     if (opt.needs_rel !== undefined) {
       const need = Number(opt.needs_rel);
       const has = this.rel.get(npcId) ?? 0;
-      if (has < need) return "нужно больше доверия (поговори ещё)";
+      if (has < need) return `нужно доверие ${need}, сейчас ${has}`;
     }
     return "";
   }
@@ -745,8 +745,8 @@ export class GameState {
     if (!this.visited.includes("office")) {
       return { id: "office", title: "Найди свой офис", hint: "Иди к зданию с вывеской ОФИС и зайди в дверь." };
     }
-    if (this.talkedTo.length === 0) {
-      return { id: "talk", title: "Поговори с жителями", hint: "Подойди к человеку и нажми E." };
+    if (!this.talkedTo.includes("assistant")) {
+      return { id: "talk", title: "Поговори с Милой в офисе", hint: "Подойди к Миле и нажми E — она объяснит, что происходит в городе." };
     }
     if (this.infoCollected.length === 0) {
       return { id: "info", title: "Узнай, что происходит", hint: "Расспрашивай людей о городе." };
@@ -1466,6 +1466,50 @@ export class GameState {
   templateImportance(tid) {
     const t = this.templateById(tid);
     return t.importance ?? 1;
+  }
+
+  // Прогноз «если бы выборы были сегодня» — для игрока, без изменения состояния.
+  campaignForecast() {
+    let points = 0;
+    let completed = 0;
+    let broken = 0;
+    let active = 0;
+    for (const p of this.promises) {
+      const imp = this.templateImportance(String(p.template ?? ""));
+      if (String(p.status ?? "") === "completed") {
+        points += imp * (1 + Number(p.memory ?? 50) / 100);
+        completed += 1;
+      } else {
+        points -= imp * 1.5;
+        if (Number(p.visibility ?? 20) >= 50) points -= imp * Number(p.visibility ?? 20) / 100;
+        if (String(p.status ?? "") === "broken") broken += 1;
+        else active += 1;
+      }
+    }
+    const pred = this.predictedTopics();
+    points += pred.length * 1.5;
+    let sum = 0;
+    for (const v of this.support.values()) sum += Number(v) || 0;
+    const avg = this.support.size ? Math.round(sum / this.support.size) : 0;
+    points += avg / 20;
+    if (this.flags.kol_support) points += 1;
+    const risk = broken + active;
+    const win = points >= 11 && risk <= 2;
+    const progress = Math.max(0, Math.min(100, Math.round(points / 11 * 100)));
+    const tone = win ? "good" : points >= 8 && risk <= 2 ? "warn" : points >= 5 ? "warn" : "bad";
+    const title = win
+      ? "Победа на сегодня"
+      : points >= 8 && risk <= 2
+        ? "На грани"
+        : points >= 5
+          ? "Набираешь ход"
+          : "Пока позади";
+    const hint = win
+      ? "Если бы выборы были сегодня, ты бы победил. Не набери больше двух провалов."
+      : risk > 2
+        ? `Слишком много незакрытых обещаний: ${risk}. Люди простят не всё.`
+        : "Закрывай обещания и напоминай о них листовками — рейтинг кампании растёт.";
+    return { points, progress, win, tone, title, hint, completed, broken, active, risk, avgSupport: avg };
   }
 
   runElection() {

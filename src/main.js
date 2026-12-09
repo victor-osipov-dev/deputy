@@ -165,8 +165,12 @@ async function main() {
     ui.showElection();
   }
 
+  // Обычный запуск: короткий стартовый экран вместо мгновенного падения в мир.
+  const devLaunch = ["scene", "edit", "map", "pos", "phone", "show", "noscene"].some((k) => qs.has(k));
+  if (!devLaunch) ui.showStart();
+
   // Подсказка при входе (world_base._intro_hints).
-  if (game.seenHint("move")) {
+  if (!devLaunch && game.seenHint("move")) {
     if (window.matchMedia("(pointer: coarse)").matches) {
       ui.toast("Тяни левый круг — идти. Подходи к людям.");
     } else {

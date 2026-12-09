@@ -71,6 +71,13 @@ export class World {
     };
     window.addEventListener("keydown", (e) => {
       if (e.repeat) return;
+      if (this.ui.blocksWorld()) {
+        if (e.code === "Escape") {
+          const menu = this.ui.modals?.menu;
+          if (menu && menu.dim.style.display !== "none") this.ui.toggleMenu();
+        }
+        return;
+      }
       const m = MAP[e.code];
       if (m) {
         // В редакторе стрелки двигают выбранный объект, а не панораму камеры.
@@ -1052,6 +1059,7 @@ export class World {
 
   doInteract(a) {
     if (!a || this.ui.blocksWorld()) return;
+    this.ui.sfx?.play("ui");
     switch (a.kind) {
       case "npc": {
         if (this.game.unlockMechanic("talking")) this.ui.toast(this.game.mechToast("talking"));

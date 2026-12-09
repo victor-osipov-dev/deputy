@@ -25,7 +25,7 @@ check("механики закрыты", !gs.isUnlocked("notebook") && !gs.isUnl
 check("цель 1: найти офис", String(gs.currentObjective().title ?? "") === "Найди свой офис");
 gs.enterMap("office");
 check("офис посещён", gs.visited.includes("office"));
-check("цель 2: поговорить", String(gs.currentObjective().title ?? "") === "Поговори с жителями");
+check("цель 2: поговорить", String(gs.currentObjective().title ?? "") === "Поговори с Милой в офисе");
 
 // --- диалог с Милой ---
 const dass = gs.dialogueById("dlg_assistant");
@@ -246,6 +246,21 @@ gb.promises[0].deadline = 1;
 gb.endDay();
 check("фидбэк: просрочка в минусах", (gb.lastDayFeedback?.bad ?? []).some((x) => String(x.title).includes("Не успел")));
 check("просроченное обещание помечено днём", gb.promises[0].status === "broken" && gb.promises[0].broken_day === 1);
+
+// --- прогноз выборов ---
+const gc = new GameState(D);
+gc.resetRun();
+gc.money = 9999;
+gc.minutes = 8 * 60;
+const fc0 = gc.campaignForecast();
+check("прогноз выборов: прогресс 0..100", fc0.progress >= 0 && fc0.progress <= 100);
+gc.makePromiseSilent("p_hospital_meds");
+gc.fulfillPromise(gc.promises[0].uid);
+const fc1 = gc.campaignForecast();
+check("прогноз выборов: выполненное обещание двигает кампанию", fc1.completed === 1 && fc1.progress > fc0.progress);
+const beforeJson = JSON.stringify(gc.promises);
+gc.campaignForecast();
+check("прогноз выборов не меняет обещания", JSON.stringify(gc.promises) === beforeJson);
 
 for (const line of results) console.log(line);
 const bad = results.filter((l) => l.startsWith("FAIL")).length;

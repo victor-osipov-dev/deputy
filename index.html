@@ -13,15 +13,18 @@
 
   <!-- HUD -->
   <div id="hud">
-    <div id="hud-day">День 1/7 • 08:00</div>
+    <div id="hud-day"><span id="hud-day-main">День 1/7 • 08:00</span><span id="hud-timeleft">• 12 ч</span></div>
     <div id="hud-obj-wrap">
       <div id="hud-obj">➤ Найди свой офис</div>
       <div id="hud-obj-hint" class="hidden">Иди к зданию с вывеской ОФИС и зайди в дверь.</div>
     </div>
-    <div id="hud-money">€3500 • 📄0</div>
+    <div id="hud-money"><span id="hud-money-val">€3500</span> • 📄<span id="hud-leaflets">0</span> <span id="hud-support" title="Средняя поддержка групп">⭐30%</span></div>
     <button id="btn-phone" class="hud-btn" title="Телефон (Q)">📱</button>
     <button id="btn-menu" class="hud-btn" title="Меню (Esc)">☰</button>
   </div>
+
+  <!-- Всплывающие эффекты (дельты денег, поддержки, листовок) -->
+  <div id="fx-layer"></div>
 
   <!-- Тосты -->
   <div id="toasts"></div>
