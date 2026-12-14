@@ -125,7 +125,7 @@ export class Editor {
     if (loc !== "city" && this.world.mode !== "city" && this.world.mapId === loc) return;
     this.sel = null; this.hover = null; this.drag = null;
     if (loc === "city") this.world.gotoMap("city", { x: 460, y: 930 });
-    else this.world.gotoMap(loc, { x: 550, y: 600 });
+    else this.world.gotoMap(loc, { x: 550, y: 540 });
     this.setActive(true);
     this.toast(`Редактируем: ${this.mapSel.options[this.mapSel.selectedIndex].text}`);
   }

@@ -29,15 +29,15 @@ export class GameState {
 
     // обучение
     this.TUTORIAL = [
-      { id: "mila", title: "Поговори с Милой в офисе", hint: "Нажми «📍 Осмотреть: Офис» → выбери 🧑‍💼 Милу → задай вопрос. Разговор стоит ~10 мин. Так работают все диалоги в игре." },
-      { id: "anna", title: "Съезди в школу и расспроси Анну", hint: "На карте нажми 🏫 Школа (поездка 20 мин, 20€), внутри выбери 👩‍🏫 Анну. Люди дают информацию с прогнозом — что станет важным." },
-      { id: "plan", title: "Выбери план недели", hint: "📱 → 🧭 План. Карточки планов — это стратегии: смена плана сразу меняет цель на HUD и маршрут по дням." },
-      { id: "journal", title: "Открой Журнал", hint: "Кнопка 📓 Журнал сверху. Там вся собранная информация, прогнозы, повестка дня и поддержка групп." },
-      { id: "promise", title: "Дай первое обещание", hint: "Экран 📝 Обещания или кнопка обещания в локации. Помни: обещание живёт до выборов — следи за дедлайном и ценой." },
-      { id: "print", title: "Напечатай 100 листовок в офисе", hint: "Принтер уже работает: офис → «🖨 Печатать» (30 мин, 150€). Листовки напоминают горожанам о твоих обещаниях." },
-      { id: "give", title: "Раздай листовки в район", hint: "Жилой район → «📨 Раздавать лично» (60 мин, эффективно) или «📦 Массовый разброс» (20 мин, слабый эффект). Время или охват — выбирай." },
-      { id: "fulfill", title: "Выполни обещание", hint: "Экран 📝 Обещания → «✅ Выполнить». Это тратит деньги и время. Начни с дешёвых (освещение 400€, лекарства 700€). Проекты со значком ⚠ требуют поддержки Кольцова из мэрии." },
-      { id: "sleep", title: "Загляни в газету и ложись спать", hint: "📰 Газета намекает на завтрашнюю повестку. Кнопка «😴 Спать» заканчивает день: утром — новости, события и напоминания. До выборов 7 дней!" },
+      { id: "mila", title: "Поговори с Милой в офисе", hint: "Подойди к Миле и нажми E. Задай вопрос — разговор стоит ~20 мин. Так работают все диалоги в игре." },
+      { id: "anna", title: "Съезди в школу и расспроси Анну", hint: "📱 → Карта → Школа → «Поехать» (20 мин, 20€). Внутри подойди к Анне и нажми E. Люди дают информацию с прогнозом — что станет важным." },
+      { id: "plan", title: "Выбери план недели", hint: "📱 → 🧭 План. Карточки планов — это стратегии: выбери одну, и HUD покажет следующий шаг и маршрут по дням." },
+      { id: "journal", title: "Открой блокнот", hint: "📱 → 📓 Блокнот. Там вся собранная информация, прогнозы, повестка дня и поддержка групп." },
+      { id: "promise", title: "Дай первое обещание", hint: "В разговоре выбери вариант с «пообещать» — цена, время и дедлайн видны сразу. Помни: обещание живёт до выборов." },
+      { id: "print", title: "Напечатай 100 листовок в офисе", hint: "В офисе подойди к принтеру и нажми E (30 мин, 150€). Листовки напоминают горожанам о твоих обещаниях." },
+      { id: "give", title: "Раздай листовки в район", hint: "Подойди к человеку и выбери «Вручить листовку» (сильнее) или опусти листовки в ящик (быстрее, слабее). Время или охват — выбирай." },
+      { id: "fulfill", title: "Выполни обещание", hint: "📱 → Обещания → «✅ Выполнить»: это тратит деньги и время. Начни с дешёвых (освещение 400€, лекарства 700€). Проекты со значком ⚠ требуют поддержки Кольцова из мэрии." },
+      { id: "sleep", title: "Загляни в газету и ложись спать", hint: "📰 Газета в офисе намекает на завтрашнюю повестку. Подойди к кровати и нажми E, чтобы закончить день: утром — новости, события и напоминания. До выборов 7 дней!" },
     ];
 
     this.GROUP_NAMES = new Map([
@@ -248,7 +248,7 @@ export class GameState {
     this.currentLocation = mapId;
     if (!this.visited.includes(mapId)) this.visited.push(mapId);
     if (mapId === "city_hall") {
-      if (this.unlockMechanic("politicians")) notes.push(this.mechToast("politicians"));
+      this.unlockMechanic("politicians");
     }
     this.stateChanged();
     return notes;
@@ -696,6 +696,10 @@ export class GameState {
         parts.push(`Сейчас ${n.name ?? "его"} нет на месте (обычно ${this.locationName(String(n.location ?? ""))}, ${n.from ?? 8}:00–${n.to ?? 20}:00).`);
       }
     }
+    const target = this.strategyStepTarget(step);
+    if (target?.map && !["city", "district"].includes(String(target.map)) && String(target.map) !== this.currentLocation) {
+      parts.push(`📱 → Карта → ${this.locationName(String(target.map))}.`);
+    }
     return parts.join(" ");
   }
 
@@ -713,6 +717,10 @@ export class GameState {
         const block = this.promiseBlockReason(p);
         if (block) hint += ` ⛔ ${block}.`;
       }
+    }
+    const target = this.strategyStepTarget(step);
+    if (target?.map && !["city", "district"].includes(String(target.map)) && String(target.map) !== this.currentLocation) {
+      hint += ` 📱 → Карта → ${this.locationName(String(target.map))}.`;
     }
     return hint;
   }
@@ -765,8 +773,31 @@ export class GameState {
     if (this.infoCollected.length === 0) {
       return { id: "info", title: "Узнай, что происходит", hint: "Расспрашивай людей о городе." };
     }
+    if (!this.strategy && this.availableStrategies().length > 0) {
+      return {
+        id: "plan",
+        title: "Выбери план недели",
+        hint: "📱 → План: на чём сосредоточиться. План подскажет, к кому идти и что успеть.",
+        marker: { ui: "phone", label: "🧭 ПЛАН" },
+      };
+    }
     if (this.promises.length === 0) {
-      return { id: "promise", title: "Дай обещание", hint: "В разговоре выбери «Да, постараюсь!» или открой 📱 → Обещания." };
+      if (this.unlockedPromises.length === 0) {
+        const b = (this.D.city?.buildings ?? []).find((x) => String(x.id) === "school");
+        const d = b?.door ?? [2048, 420];
+        return {
+          id: "promise",
+          title: "Найди, кому нужна помощь",
+          hint: "Зайди в школу или больницу и поговори с человеком — обещание появится в разговоре.",
+          marker: { map: "city", x: d[0], y: d[1] + 45, label: "🏫 ШКОЛА" },
+        };
+      }
+      return {
+        id: "promise",
+        title: "Дай обещание",
+        hint: "📱 → Обещания → «Можно взять»: выбери обещание по карману.",
+        marker: { ui: "phone", label: "📝 ОБЕЩАНИЯ" },
+      };
     }
     if (this.leaflets <= 0) {
       return {
@@ -1315,7 +1346,7 @@ export class GameState {
   // Пустая строка — обещание можно выполнить. Иначе причина, по которой нельзя.
   promiseBlockReason(p) {
     if (!(p.status === "promised" || p.status === "progress")) return "Обещание уже закрыто.";
-    if (p.needs_kol && !this.flags.kol_support) return "Нужна поддержка Кольцова";
+    if (p.needs_kol && !this.flags.kol_support) return "Нужна поддержка Кольцова в мэрии";
     const cost = this.promiseCost(p);
     if (this.money < cost) return `Не хватает €${cost - this.money}`;
     if (this.minutesLeft() < (p.ftime ?? 0)) return `Не хватает времени (${p.ftime ?? 0} мин)`;

@@ -165,6 +165,21 @@ gp.strategy = "";
 gp.loadGame();
 check("план сохраняется", String(gp.strategy) === "quick");
 
+// --- после Милы: быстрый план и подсказка о дороге ---
+const gm = new GameState(D);
+gm.resetRun();
+gm.enterMap("office");
+const dMila = gm.dialogueById("dlg_assistant");
+gm.applyDialogue("assistant", dMila, dMila.options[0]);
+check("после Милы доступен быстрый план", gm.availableStrategies().some((p) => p.id === "quick"));
+check("после Милы цель — выбрать план", String(gm.currentObjective().title).includes("Выбери план"));
+gm.selectStrategy("quick");
+const gmStep = gm.strategyNextStep(gm.selectedStrategy());
+check("план ведёт к лекарствам", String(gmStep.promise ?? "") === "p_hospital_meds");
+check("подсказка плана зовёт в карту", gm.strategyHudHint(gmStep).includes("Карта"));
+check("дорога в школу 20 мин/20€", JSON.stringify(gm.travelCost("office", "school")) === "[20,20]");
+check("дорога на улицы из офиса 10/10", JSON.stringify(gm.travelCost("office", "city")) === "[10,10]");
+
 // --- выборы: дешёвый спидран проигрывает ---
 const gw = new GameState(D);
 gw.resetRun();

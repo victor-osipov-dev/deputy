@@ -540,6 +540,8 @@ export function interiorRug(ctx, loc, w, h) {
   if (key === "office") iRug(ctx, w / 2 - 190, 360, 380, 170, "#6c3f3f", "#a97f54", "#7f4c4c");
   else if (key === "city_hall") iRug(ctx, w / 2 - 80, 230, 160, 420, "#7d3f3a", "#c8a85b", "#8d4a44");
   else if (key === "news") iRug(ctx, w / 2 - 130, 360, 260, 150, "#474b57", "#7d829c", "#555a6b");
+  else if (key === "school") iRug(ctx, w / 2 - 230, 300, 460, 190, "#3d5361", "#8fb0bd", "#4a6472");
+  else if (key === "hospital") iRug(ctx, w / 2 - 210, 310, 420, 170, "#3f5a5e", "#9bc0c0", "#4c6a6e");
 }
 
 export function interiorWall(ctx, loc, side, x, y, w, h) {

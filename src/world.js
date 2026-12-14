@@ -127,6 +127,7 @@ export class World {
   buildCity(layout) {
     this.mode = "city";
     this.mapId = "city";
+    this.ui?.clearToasts?.();
     this.city = this.game.D.city ?? {};
     const W = (this.city.size ?? [3200, 2240])[0];
     const H = (this.city.size ?? [3200, 2240])[1];
@@ -436,6 +437,7 @@ export class World {
   buildInterior(loc) {
     this.mode = "interior";
     this.mapId = loc;
+    this.ui.clearToasts?.();
     // Рабочая копия интерьера лежит в D.interiors_layout: туда пишет редактор,
     // а D.interiors остаётся исходником для кнопки «Сброс».
     const layouts = this.game.D.interiors_layout ?? (this.game.D.interiors_layout = {});
@@ -463,7 +465,7 @@ export class World {
     for (const p of this.conf.props ?? []) this._prop(p);
     this._spawnNpcsInterior();
 
-    const sp = this.spawnOverrideInterior(loc) ?? { x: 550, y: 600 };
+    const sp = this.spawnOverrideInterior(loc) ?? { x: 550, y: 540 };
     this.placePlayer(sp);
     const notes = this.game.enterMap(loc);
     for (const n of notes) this.ui.toast(n);
@@ -728,7 +730,8 @@ export class World {
   _prop(p) {
     const pos = p;
     const kind = String(p.kind ?? "flavor");
-    const meta = { x: pos.x, y: pos.y, r: 60, kind };
+    // Стенд объявлений в данных называется info_board, а взаимодействие — board.
+    const meta = { x: pos.x, y: pos.y, r: 60, kind: kind === "info_board" ? "board" : kind };
     if (kind === "flavor") { meta.label = String(p.label ?? ""); meta.text = String(p.text ?? "..."); }
     if (kind === "exit") meta.out = this._doorOut();
     this.interact.push(meta);
@@ -1071,7 +1074,7 @@ export class World {
         break;
       }
       case "door":
-        this.gotoMap(String(a.loc), { x: 550, y: 600 });
+        this.gotoMap(String(a.loc), { x: 550, y: 540 });
         break;
       case "exit":
         this.gotoMap("city", a.out ?? { x: 400, y: 400 });

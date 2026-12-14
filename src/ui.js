@@ -243,6 +243,11 @@ export class UI {
 
   // ---------- тосты ----------
 
+  clearToasts() {
+    const box = this.$id("toasts");
+    if (box) box.innerHTML = "";
+  }
+
   toast(text) {
     const s = String(text ?? "");
     if (s.startsWith("🖨")) this.sfx.play("print");
@@ -301,6 +306,7 @@ export class UI {
     }
     this.dlgNpc = npcId;
     this.dlgData = dlg;
+    this.dlgUsed = new Set();
     const m = this.modals.dialog;
     m.title.textContent = `${n.emoji ?? ""} ${n.name ?? ""} — ${n.profession ?? ""}`;
     const rem = this.game.reminderFor(npcId);
@@ -325,17 +331,21 @@ export class UI {
       if (!t || !t.cost) return "";
       return `${t.cost}€, ${t.time_cost ?? 0} мин, до дня ${t.deadline ?? 7}`;
     };
-    for (const opt of this.dlgData.options ?? []) {
+    for (const [idx, opt] of (this.dlgData.options ?? []).entries()) {
       const lock = this.game.relGate(opt, this.dlgNpc);
       const text = String(opt.text ?? "...");
       const pid = String(opt.creates_promise ?? "");
       const existing = pid ? this.game.promiseByTemplate(pid) : null;
       const closed = existing && existing.status !== "broken";
+      const used = this.dlgUsed?.has(idx);
       const b = document.createElement("button");
       b.className = "btn";
       if (closed) {
         const mark = existing.status === "completed" ? "✅" : "📝";
         b.textContent = `${mark} ${text} — уже ${existing.status === "completed" ? "выполнено" : "дано"}`;
+        b.disabled = true;
+      } else if (used) {
+        b.textContent = `✓ ${text}`;
         b.disabled = true;
       } else if (lock !== "") {
         b.textContent = `🔒 ${text} (${lock})`;
@@ -354,7 +364,7 @@ export class UI {
         }
         b.textContent = label;
         if (pid) b.title = String(this.game.templateById(pid).desc ?? "");
-        b.addEventListener("click", () => this.onDlgChoice(opt));
+        b.addEventListener("click", () => this.onDlgChoice(opt, idx));
       }
       m.opts.appendChild(b);
     }
@@ -376,16 +386,20 @@ export class UI {
     this.showLeaflets("confirm", "hand", { npcId });
   }
 
-  onDlgChoice(opt) {
+  onDlgChoice(opt, idx) {
     const m = this.modals.dialog;
     if (String(opt.creates_promise ?? "")) this.sfx.play("promise");
     else if ((opt.give_info ?? []).length > 0) this.sfx.play("info");
+    if (idx !== undefined && this.dlgUsed) this.dlgUsed.add(idx);
     const res = this.game.applyDialogue(this.dlgNpc, this.dlgData, opt);
     m.opts.innerHTML = "";
     m.bodyEl.textContent = res;
+    const slept = this.game.justSlept || this.game.gameOver;
     this.drainUnlocksToasts();
     this.refreshObjective();
     this.world._afterAction("");
+    // Разговор продолжается: остальные вопросы остаются на экране.
+    if (!slept) this.fillOptions();
   }
 
   // ---------- телефон ----------
@@ -632,6 +646,10 @@ export class UI {
     grid.appendChild(mapCol);
 
     const list = this.el("div", "ph-listcol");
+    if (g.currentLocation !== "city") {
+      const out = this.button(list, "🚶 Выйти на улицы · 5 мин", () => this.travelToLocation("city"), "ph-chip ph-chip-btn ph-wide");
+      out.style.margin = "0 0 8px";
+    }
     for (const l of g.D.locations?.locations ?? []) {
       const id = String(l.id);
       const npcs = this.npcsAt(id);
@@ -651,6 +669,14 @@ export class UI {
         card.appendChild(row);
       } else {
         card.appendChild(this.el("div", "ph-muted", "Сейчас никого."));
+      }
+      if (!current) {
+        const [mins, price] = g.travelCost(g.currentLocation, id);
+        const ride = this.button(card, `🚕 Поехать · ${mins} мин · ${price}€`, (e) => {
+          e.stopPropagation();
+          this.travelToLocation(id);
+        }, "ph-chip ph-chip-btn");
+        ride.style.marginTop = "6px";
       }
       card.addEventListener("click", () => this.selectMapLoc(id));
       list.appendChild(card);
@@ -722,6 +748,25 @@ export class UI {
       }
       b.appendChild(card);
     }
+  }
+
+  travelToLocation(loc) {
+    const g = this.game;
+    const from = g.currentLocation;
+    const to = String(loc);
+    if (to === from) return;
+    const [mins, price] = to === "city" ? [5, 0] : g.travelCost(from, to);
+    if (g.money < price) { this.toast(`🚕 Нужно ${price}€ на дорогу.`); return; }
+    if (g.minutesLeft() <= mins + 5) { this.toast("🚕 До конца дня уже не доехать."); return; }
+    g.money -= price;
+    this.modals.phone.dim.style.display = "none";
+    const mapTo = to === "district" ? "city" : to;
+    const spawn = to === "city" ? { x: 460, y: 930 } : to === "district" ? { x: 2010, y: 1000 } : { x: 550, y: 540 };
+    this.world.gotoMap(mapTo, spawn);
+    const warn = g.advanceTime(mins);
+    const place = to === "city" ? "Улицы центра" : to === "district" ? "Жилой район" : g.locationName(to);
+    this.toast(`🚕 ${place}: −${mins} мин${price ? `, −${price}€` : ""}.`);
+    this.world._afterAction(warn);
   }
 
   startActivity(id) {
@@ -1189,6 +1234,7 @@ export class UI {
   phoneNotes() {
     const b = this.modals.phone.bodyEl;
     const g = this.game;
+    g.noteUi("journal");
     const topics = g.notebookTopics();
     const counts = { all: 0, rumor: 0, confirmed: 0 };
     for (const t of topics) for (const it of t.items) { counts.all += 1; counts[it.state] = (counts[it.state] ?? 0) + 1; }
@@ -1835,7 +1881,7 @@ export class UI {
     const chips = this.el("div", "ph-chips");
     this.chip(chips, `📚 узнано: ${learned.length}`, learned.length ? "ok" : "");
     this.chip(chips, `📝 обещаний: ${made.length}`, made.length ? "gold" : "");
-    this.chip(chips, `📅 завтра: ${tom.length}`, tom.length ? "warn" : "");
+    this.chip(chips, `📅 событий: ${tom.length}`, tom.length ? "warn" : "");
     b.appendChild(chips);
 
     const fb = this.game.lastDayFeedback;
@@ -2336,6 +2382,7 @@ export class UI {
       const tips = this.el("div", "ph-card");
       for (const t of [
         "План на HUD — не приказ, а маршрут. Его можно менять в 📱 → План.",
+        "📱 → Карта: выбери место и нажми «Поехать» — быстрее, чем идти пешком, но стоит время и деньги.",
         "Листовки усиливают память о твоих темах. В руки — сильнее, в ящик — быстрее.",
         "Прогноз выборов в 📊 Сводке показывает, как кампания выглядит сегодня.",
         "День идёт с 08:00 до 18:00. Осталось время — открой 📱 → 🌆 Дела: приём граждан, обход больницы, радио и встречи дают поддержку.",

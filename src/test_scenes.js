@@ -391,7 +391,7 @@ export function installSceneUI({ game, world, ui, scene }) {
         ui.drawPhone();
         ui.modals.phone.dim.style.display = "";
       } else if (a.map) {
-        world.gotoMap(a.map, a.pos ?? { x: 550, y: 600 });
+        world.gotoMap(a.map, a.pos ?? { x: 550, y: 540 });
       }
     });
     actionsRow.appendChild(b);
