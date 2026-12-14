@@ -23,7 +23,7 @@ const zipPath = path.join(distDir, `${name}.zip`);
 const FILES = ["index.html", "style.css", "README.md", "package.json", "serve.js"];
 const DATA_INLINE = [
   "locations", "topics", "infos", "npcs", "dialogues", "promises", "travel",
-  "events", "newspaper", "strategies", "dilemmas", "city", "interiors",
+  "events", "newspaper", "strategies", "dilemmas", "activities", "city", "interiors",
   "city_layout", "interiors_layout",
 ];
 

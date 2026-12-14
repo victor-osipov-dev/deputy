@@ -1,0 +1,92 @@
+{
+  "activities": [
+    {
+      "id": "a_office_hours",
+      "title": "Приём граждан",
+      "icon": "🏛",
+      "loc": "office",
+      "from": 8,
+      "to": 14,
+      "time": 60,
+      "money": 0,
+      "desc": "Люди приходят с жалобами и просьбами. Выслушать каждого — уже работа, и город это запоминает.",
+      "support": { "residents": 2, "pensioners": 1, "families": 1 }
+    },
+    {
+      "id": "a_hospital_round",
+      "title": "Обход больницы",
+      "icon": "🏥",
+      "loc": "hospital",
+      "from": 8,
+      "to": 14,
+      "time": 60,
+      "money": 0,
+      "desc": "Пройти по палатам, поговорить с врачами и пациентами. Здесь видят твою работу без листовок.",
+      "support": { "doctors": 2, "pensioners": 2, "families": 1 }
+    },
+    {
+      "id": "a_radio",
+      "title": "Эфир на городском радио",
+      "icon": "📻",
+      "loc": "news",
+      "from": 9,
+      "to": 15,
+      "time": 45,
+      "money": 150,
+      "desc": "Короткий эфир о своих обещаниях. Дорого, зато слышит весь город — обещания запомнят лучше.",
+      "support": { "residents": 2, "drivers": 1, "pensioners": 1 },
+      "memory": 4,
+      "visibility": 3
+    },
+    {
+      "id": "a_business",
+      "title": "Встреча с предпринимателями",
+      "icon": "🏢",
+      "loc": "city_hall",
+      "from": 9,
+      "to": 15,
+      "time": 60,
+      "money": 0,
+      "desc": "Малый бизнес жалуется на проверки и аренду. Выслушать и записать — уже помощь.",
+      "support": { "drivers": 2, "residents": 1 }
+    },
+    {
+      "id": "a_press",
+      "title": "Пресс-конференция",
+      "icon": "📰",
+      "loc": "news",
+      "from": 9,
+      "to": 15,
+      "time": 60,
+      "money": 0,
+      "desc": "Ответить на вопросы журналистов. Город услышит твои обещания — и запомнит их.",
+      "support": { "residents": 1, "pensioners": 1 },
+      "memory": 3,
+      "visibility": 2
+    },
+    {
+      "id": "a_school_meeting",
+      "title": "Родительское собрание",
+      "icon": "👩‍🏫",
+      "loc": "school",
+      "from": 10,
+      "to": 18,
+      "time": 75,
+      "money": 0,
+      "desc": "Ответить на неудобные вопросы родителей. Разговор трудный, но именно так растёт доверие.",
+      "support": { "parents": 2, "teachers": 2, "pupils": 1 }
+    },
+    {
+      "id": "a_evening_city",
+      "title": "Встреча на площади",
+      "icon": "🌆",
+      "loc": "city",
+      "from": 13,
+      "to": 18,
+      "time": 60,
+      "money": 0,
+      "desc": "Площадь в конце дня: поговорить с теми, кто возвращается с работы. Без сцены и трибуны.",
+      "support": { "residents": 2, "drivers": 1 }
+    }
+  ]
+}

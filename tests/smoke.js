@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies", "dilemmas"];
+const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies", "dilemmas", "activities"];
 const D = {};
 for (const f of DATA_FILES) D[f] = JSON.parse(readFileSync(join(here, "../data", `${f}.json`), "utf8"));
 
@@ -196,6 +196,17 @@ gv.endDay();
 check("сильная кампания побеждает", !!gv.election.win);
 check("темы решены", (gv.election.resolved ?? []).includes("school"));
 
+// --- поддержка без выполненных дел не заменяет обещания ---
+const gsup = new GameState(D);
+gsup.resetRun();
+for (const k of gsup.support.keys()) gsup.support.set(k, 100);
+gsup.flags.kol_support = true;
+gsup.predictedTopics = () => ["school", "transport", "park", "hospital", "roads"];
+gsup.day = 7;
+gsup.minutes = 18 * 60;
+gsup.endDay();
+check("поддержка без дел не даёт победу", gsup.gameOver && !gsup.election.win);
+
 // --- обещание одноразовое: повторный диалог после выполнения ---
 const gd = new GameState(D);
 gd.resetRun();
@@ -275,6 +286,42 @@ check("дилемма запомнена и закрыта", gdil.pendingDilemma
 check("дилемма не повторяется", (gdil.applyDayEvents(3), gdil.pendingDilemma === null));
 check("дилемма возвращает результат", dmsg.includes("Родители"));
 check("у каждой дилеммы есть вариант без денег", (D.dilemmas.dilemmas ?? []).every((d) => (d.options ?? []).some((o) => Number(o.money ?? 0) >= 0)));
+
+// --- городские дела ---
+const ga = new GameState(D);
+ga.resetRun();
+ga.enterMap("office");
+ga.minutes = 9 * 60 + 30;
+const officeAct = ga.activityById("a_office_hours");
+check("дело доступно в своём месте и часы", ga.activityAvailable(officeAct).ok);
+const aSupBefore = ga.support.get("residents");
+const aMoneyBefore = ga.money;
+const amsg = ga.doActivity("a_office_hours");
+check("дело даёт поддержку", ga.support.get("residents") > aSupBefore);
+check("дело тратит время", ga.minutes === 9 * 60 + 30 + 60);
+check("дело не тратит деньги", ga.money === aMoneyBefore);
+check("дело нельзя повторить в тот же день", !ga.activityAvailable(officeAct).ok);
+check("сообщение о деле", amsg.includes("Приём граждан"));
+check("дело записано в отчёт дня", ga.lastActivity?.id === "a_office_hours");
+
+ga.activityUsedDay = {};
+ga.minutes = 7 * 60 + 30;
+check("дело закрыто до своего времени", !ga.activityAvailable(officeAct).ok);
+ga.minutes = 9 * 60;
+check("дело требует нужное место", !ga.activityAvailable(officeAct, "school").ok);
+const radio = ga.activityById("a_radio");
+ga.money = 0;
+check("платное дело без денег недоступно", !ga.activityAvailable(radio, "news").ok);
+ga.money = 500;
+ga.minutes = 12 * 60 + 30;
+check("платное дело с деньгами доступно", ga.activityAvailable(radio, "news").ok);
+
+ga.activityUsedDay = {};
+ga.day = 2;
+ga.minutes = 9 * 60;
+check("на новый день дело снова доступно", ga.activityAvailable(officeAct).ok);
+check("все дела имеют место, время и эффект", (D.activities.activities ?? []).every((a) => a.id && a.loc && Number(a.time) > 0 && Object.keys(a.support ?? {}).length > 0));
+check("все группы дел существуют", (D.activities.activities ?? []).every((a) => Object.keys(a.support ?? {}).every((g) => ga.support.has(g))));
 
 for (const line of results) console.log(line);
 const bad = results.filter((l) => l.startsWith("FAIL")).length;

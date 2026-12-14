@@ -246,6 +246,7 @@ export class UI {
   toast(text) {
     const s = String(text ?? "");
     if (s.startsWith("🖨")) this.sfx.play("print");
+    else if (s.startsWith("🌆")) { this.sfx.play("success"); this.flash("good"); }
     else if (s.startsWith("📨") || s.startsWith("📦") || s.startsWith("📰")) this.sfx.play("paper");
     else if (s.startsWith("✅") || s.startsWith("🎉")) { this.sfx.play("success"); this.flash("good"); }
     else if (s.startsWith("🔓") || s.startsWith("📝")) this.sfx.play("promise");
@@ -540,6 +541,7 @@ export class UI {
     const g = this.game;
     return [
       { id: "map", label: "🗺 Карта", locked: false },
+      { id: "deeds", label: "🌆 Дела", locked: false, badge: g.availableActivities().length },
       { id: "plan", label: "🧭 План", locked: false, dot: g.hasStrategyNews() || g.needsPlanChoice() },
       { id: "notes", label: "📓 Блокнот", locked: !g.isUnlocked("notebook"), badge: g.isUnlocked("notebook") ? g.infoCollected.length : 0 },
       { id: "promises", label: "📝 Обещания", locked: !g.isUnlocked("promises"), badge: g.isUnlocked("promises") ? g.activePromises().length : 0 },
@@ -572,6 +574,7 @@ export class UI {
     }
 
     if (this.phoneTab === "map") this.phoneMap();
+    else if (this.phoneTab === "deeds") this.phoneDeeds();
     else if (this.phoneTab === "plan") this.phonePlan();
     else if (this.phoneTab === "notes") this.phoneNotes();
     else if (this.phoneTab === "promises") this.phonePromises();
@@ -671,6 +674,73 @@ export class UI {
     }
     grid.appendChild(list);
     b.appendChild(grid);
+  }
+
+  phoneDeeds() {
+    const b = this.modals.phone.bodyEl;
+    const g = this.game;
+    const place = g.currentLocation === "city" ? "Улицы центра" : g.locationName(g.currentLocation);
+    const head = this.el("div", "ph-section-title");
+    head.appendChild(this.el("span", "", "🌆 Городские дела"));
+    head.appendChild(this.el("span", "ph-muted", `${g.timeStr()} · ${place}`));
+    b.appendChild(head);
+
+    const note = this.el("div", "ph-muted");
+    note.textContent = "Дела занимают время, но дают поддержку и память о обещаниях. Каждое — раз в день.";
+    b.appendChild(note);
+
+    const rows = g.activitiesAt().slice().sort((x, y) => {
+      const ax = x.activity;
+      const ay = y.activity;
+      return Number(x.usedToday) - Number(y.usedToday)
+        || Number(!x.available) - Number(!y.available)
+        || Number(ax.from ?? 0) - Number(ay.from ?? 0);
+    });
+    for (const row of rows) {
+      const a = row.activity;
+      const card = this.el("div", "ph-card" + (row.available ? " ph-now" : ""));
+      const h = this.el("div", "ph-card-head");
+      h.appendChild(this.el("span", "ph-loc-icon", a.icon ?? "🌆"));
+      h.appendChild(this.el("b", "", String(a.title ?? "Дело")));
+      if (row.available) this.chip(h, "доступно", "ok");
+      else if (row.usedToday) this.chip(h, "сделано", "ok");
+      else this.chip(h, `${a.from}:00–${a.to}:00`, "warn");
+      card.appendChild(h);
+      card.appendChild(this.el("div", "ph-desc", String(a.desc ?? "")));
+      const meta = this.el("div", "ph-chips");
+      this.chip(meta, `⏱ ${a.time} мин`);
+      this.chip(meta, Number(a.money ?? 0) > 0 ? `💶 ${a.money}€` : "💶 бесплатно");
+      for (const [grp, val] of Object.entries(a.support ?? {})) {
+        this.chip(meta, `+${val} ${g.GROUP_NAMES.get(String(grp)) ?? grp}`, "person");
+      }
+      if (Number(a.memory ?? 0) > 0) this.chip(meta, `🧠 память +${a.memory}`, "gold");
+      card.appendChild(meta);
+      if (!row.available && row.reason) card.appendChild(this.el("div", "ph-muted", String(row.reason)));
+      if (row.available) {
+        const btn = this.button(card, `▶ ${a.title}`, () => this.startActivity(String(a.id)), "ph-chip ph-chip-btn");
+        btn.style.marginTop = "8px";
+      }
+      b.appendChild(card);
+    }
+  }
+
+  startActivity(id) {
+    const g = this.game;
+    const msg = g.doActivity(String(id));
+    this.toast(msg);
+    const close = g.justSlept || g.gameOver;
+    this.world._afterAction("");
+    if (close) this.modals.phone.dim.style.display = "none";
+    else this.drawPhone(false);
+  }
+
+  // Подсказка при входе в место, где есть доступное дело.
+  activityArrivalHint() {
+    const g = this.game;
+    const acts = g.availableActivities();
+    if (!acts.length) return;
+    if (!g.seenHint(`act:${g.currentLocation}:${g.day}`)) return;
+    this.toast(`🌆 Есть дело: ${acts[0].title}. Открой 📱 → Дела.`);
   }
 
   planSection(num, title, right = "") {
@@ -2246,7 +2316,7 @@ export class UI {
       for (const [k, v] of [
         ["WASD / стрелки", "ходить по городу и помещениям"],
         ["E / Space", "зайти, поговорить, взаимодействовать"],
-        ["Q / Tab", "телефон: карта, план, обещания, сводка"],
+        ["Q / Tab", "телефон: карта, дела, план, обещания, сводка"],
         ["Esc", "меню, сохранение и звук"],
       ]) {
         const row = this.el("div", "ph-keyrow");
@@ -2268,6 +2338,7 @@ export class UI {
         "План на HUD — не приказ, а маршрут. Его можно менять в 📱 → План.",
         "Листовки усиливают память о твоих темах. В руки — сильнее, в ящик — быстрее.",
         "Прогноз выборов в 📊 Сводке показывает, как кампания выглядит сегодня.",
+        "День идёт с 08:00 до 18:00. Осталось время — открой 📱 → 🌆 Дела: приём граждан, обход больницы, радио и встречи дают поддержку.",
         "Перед сном проверь дедлайны: ночью просроченные обещания срываются.",
       ]) tips.appendChild(this.el("div", "ph-help-row", `• ${t}`));
       b.appendChild(tips);

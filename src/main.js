@@ -8,7 +8,7 @@ import { Autoplay } from "./autoplay.js";
 import { loadAtlas, loadUrban, clearTexCache } from "./tex.js";
 import { setupIsolatedSave, applyScene, installSceneUI } from "./test_scenes.js";
 
-const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies", "dilemmas", "city", "interiors"];
+const DATA_FILES = ["locations", "topics", "infos", "npcs", "dialogues", "promises", "travel", "events", "newspaper", "strategies", "dilemmas", "activities", "city", "interiors"];
 
 // DEV: ошибки видимы на скриншотах без консоли.
 window.addEventListener("error", (e) => {

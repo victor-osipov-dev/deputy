@@ -245,7 +245,7 @@ export class Autoplay {
       anomalies: [],
       totals: {
         steps: 0, actions: 0, dialogs: 0, promisesTaken: 0, promisesDone: 0,
-        prints: 0, distributions: 0, sleeps: 0, distance: 0,
+        prints: 0, distributions: 0, sleeps: 0, distance: 0, activities: 0,
         walkGameMinutes: 0, idleSeconds: 0, navFails: 0, stuck: 0,
       },
     };
@@ -407,6 +407,7 @@ export class Autoplay {
     let lastProgress = Date.now();
     const t0 = Date.now();
     let lastMinutes = this.game.minutes;
+    this._stuckTries = 0;
     while (!this.stopped && !this.finished) {
       if (this.world.mapId !== startMap) { this.releaseKeys(); return false; }
       if (this.hasModal() || this.game.gameOver) { this.releaseKeys(); return false; }
@@ -424,11 +425,34 @@ export class Autoplay {
       if (d < best - 1.5) {
         best = d;
         lastProgress = Date.now();
-      } else if (Date.now() - lastProgress > 1400) {
-        this.releaseKeys();
-        this.report.totals.stuck += 1;
-        this.anomaly("stuck", `застрял на ${Math.round(pl.x)},${Math.round(pl.y)} → ${Math.round(tx)},${Math.round(ty)}`);
-        return false;
+        this._stuckTries = 0;
+      } else if (Date.now() - lastProgress > 1200) {
+        // Зацепились за угол: короткий шаг в сторону, затем снова к цели.
+        const tries = this._stuckTries ?? 0;
+        const grid = this.grid();
+        let sidestepped = false;
+        if (tries < 3) {
+          const ang = Math.atan2(dy, dx) + (tries % 2 === 0 ? Math.PI / 2 : -Math.PI / 2);
+          const sx = pl.x + Math.cos(ang) * 34;
+          const sy = pl.y + Math.sin(ang) * 34;
+          if (grid.worldFree(sx, sy, 2)) {
+            this._stuckTries = tries + 1;
+            this.setDir(Math.cos(ang), Math.sin(ang));
+            await sleep(300);
+            this.releaseKeys();
+            lastProgress = Date.now();
+            best = dist(this.world.player, { x: tx, y: ty });
+            sidestepped = true;
+          }
+        }
+        if (!sidestepped) {
+          this.releaseKeys();
+          this._stuckTries = 0;
+          this.report.totals.stuck += 1;
+          this.anomaly("stuck", `застрял на ${Math.round(pl.x)},${Math.round(pl.y)} → ${Math.round(tx)},${Math.round(ty)}`);
+          return false;
+        }
+        continue;
       }
       this.setDir(dx, dy);
       await sleep(25);
@@ -446,7 +470,7 @@ export class Autoplay {
 
   async navigatePoint(tx, ty, opts = {}) {
     const mapId = this.world.mapId;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
       await this.escapeOverlap();
       const ok = await this.navigateOnce(tx, ty, opts);
       if (ok) return true;
@@ -965,21 +989,33 @@ export class Autoplay {
 
   async sleepNow(reason = "") {
     if (this.game.gameOver) return false;
-    if (!await this.ensureMap("office")) return false;
+    const startDay = this.game.day;
+    const endedOnTheWay = () => {
+      if (this.game.day === startDay) return false;
+      // День закончился сам, пока бот шёл к кровати: это уже сон.
+      const rec = this.dayRecords.get(startDay) ?? {};
+      rec.minutesLeftAtSleep = 0;
+      rec.sleepReason = `${reason} (день закончился в пути)`;
+      this.report.totals.sleeps += 1;
+      this.action("sleep", `день ${startDay} закончился по дороге к кровати`);
+      return true;
+    };
+    if (!await this.ensureMap("office")) return endedOnTheWay();
     const bed = this.interactOf("bed");
     if (!bed) {
       this.anomaly("sleep_fail", "в офисе нет кровати");
       return false;
     }
     const left = this.game.minutesLeft();
-    if (!await this.useInteract(bed, (t) => t.kind === "bed", 34)) return false;
+    if (!await this.useInteract(bed, (t) => t.kind === "bed", 34)) return endedOnTheWay();
     const opened = await this.waitFor(() => this.modalEntry()?.name === "sleep" || this.hasModal(), 1200);
     if (!opened) {
+      if (endedOnTheWay()) return true;
       this.anomaly("sleep_fail", "кровать не открыла подтверждение");
       return false;
     }
     const entry = this.modalEntry();
-    if (entry?.name !== "sleep") { await this.handleModal(entry); return false; }
+    if (entry?.name !== "sleep") { await this.handleModal(entry); return endedOnTheWay(); }
     const m = entry.m;
     const rec = this.dayRecords.get(this.game.day) ?? {};
     rec.minutesLeftAtSleep = left;
@@ -988,7 +1024,9 @@ export class Autoplay {
     this.dayRecords.set(this.game.day, rec);
     this.report.totals.sleeps += 1;
     this.action("sleep", `день ${this.game.day}, осталось ${left} мин (${reason || "нет задач"})`);
-    if (left > 240) this.anomaly("early_sleep", `день ${this.game.day}: лёг спать за ${left} мин до конца`, { minutesLeft: left });
+    if (left > 120 && (this.game.availableActivities?.() ?? []).length > 0) {
+      this.anomaly("early_sleep", `день ${this.game.day}: лёг спать за ${left} мин до конца, хотя есть доступные дела`, { minutesLeft: left });
+    }
     const btn = [...m.box.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Лечь спать"));
     if (btn) btn.click();
     else m.dim.style.display = "none";
@@ -1039,6 +1077,12 @@ export class Autoplay {
         bad: (fb.bad ?? []).length,
       } : null;
       rec.supportEnd = this.avgSupport();
+      if (rec.minutesLeftAtSleep === undefined) {
+        // День закончился сам (время вышло во время дела) — это тоже сон.
+        rec.minutesLeftAtSleep = 0;
+        rec.sleepReason = rec.sleepReason || "день закончился по времени";
+        this.report.totals.sleeps += 1;
+      }
       this.dayRecords.set(ended, rec);
       this.action("night", `итог дня ${ended}: ${fb?.verdict?.title ?? "?"} (+${(fb?.good ?? []).length} / −${(fb?.bad ?? []).length})`);
       const btn = [...m.box.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Проснуться"));
@@ -1281,8 +1325,10 @@ export class Autoplay {
     if (this.cfg.style !== "completionist") return false;
     const g = this.game;
     const avail = this.ui.availablePromises?.() ?? [];
+    const reserved = g.activePromises().reduce((s, p) => s + Number(g.promiseCost(p) ?? 0), 0);
     for (const t of avail) {
       if (!this.canAffordPromise(t.id)) continue;
+      if (g.money - Number(t.cost ?? 0) < reserved) continue;
       const giver = this.ui.giverFor?.(String(t.id)) ?? null;
       const npcId = giver?.npc?.id;
       if (!npcId || !g.npcWhere(String(npcId)).loc) continue;
@@ -1336,6 +1382,46 @@ export class Autoplay {
     return !!g.npcWhere(npcId).loc;
   }
 
+  // Городские дела: заполняют день, когда план на сегодня уже закрыт,
+  // а следующий шаг ждёт смены NPC.
+  async doActivityTask() {
+    const g = this.game;
+    const hour = g.minutes / 60;
+    const busy = g.activePromises().length > 0;
+    const travelFor = (a) => {
+      if (String(a.loc) === String(g.currentLocation)) return 0;
+      const loc = String(a.loc);
+      const map = loc === "district" ? "city" : loc;
+      return map === this.world.mapId ? 10 : 45;
+    };
+    const list = g.activitiesForDay()
+      .filter((a) => !g.activityUsedToday(a))
+      .filter((a) => g.money >= Number(a.money ?? 0))
+      .filter((a) => Number(a.money ?? 0) === 0 || (!busy && g.money >= Number(a.money) + 800))
+      .filter((a) => hour >= Number(a.from ?? 0) && hour < Number(a.to ?? 24))
+      // Не выбираем дело, чьё окно закроется, пока бот будет добираться.
+      .filter((a) => g.minutes + travelFor(a) + 5 < Number(a.to ?? 24) * 60)
+      .filter((a) => g.minutesLeft() >= Number(a.time ?? 0) + travelFor(a) + 5);
+    if (!list.length) return false;
+
+    const here = list.find((a) => String(a.loc) === String(g.currentLocation));
+    const pick = here ?? list.slice().sort((a, b) => Number(a.to ?? 24) - Number(b.to ?? 24))[0] ?? null;
+    if (!pick) return false;
+
+    const loc = String(pick.loc);
+    if (loc !== String(g.currentLocation) && !(await this.ensureMap(loc))) return false;
+    const msg = g.doActivity(String(pick.id));
+    if (/Нужно быть|Уже поздно|Доступно с|уже сделано|Не хватает|окончена/i.test(msg)) {
+      this.anomaly("activity_fail", `${pick.id}: ${msg}`);
+      return false;
+    }
+    this.report.totals.activities += 1;
+    this.action("activity", `${pick.icon ?? "🌆"} ${pick.title}`, { message: msg });
+    this.ui.drainUnlocksToasts?.();
+    this.world._afterAction?.("");
+    return true;
+  }
+
   async decideAndAct() {
     const g = this.game;
     if (this.noTaskSince) return false;
@@ -1360,6 +1446,7 @@ export class Autoplay {
       if (next.npc && !g.npcWhere(String(next.npc)).loc) {
         const altFirst = this.scanOtherSteps(plan, next.id);
         if (altFirst && await this.executeStep(altFirst)) return true;
+        if (await this.doActivityTask()) return true;
         if (await this.waitForNpc(String(next.npc))) return true;
       }
       const ok = await this.executeStep(next);
@@ -1380,13 +1467,15 @@ export class Autoplay {
     if (fulfill && await this.fulfillViaPhone(fulfill)) return true;
 
     // Агитация имеет смысл, пока есть активные обещания: листовки напоминают
-    // о том, что ещё можно выполнить. После плана бот не жжёт деньги впустую.
-    if (active.length > 0 && g.isUnlocked("printing") && g.leaflets < 20 && g.money >= 150 && g.minutesLeft() >= 60) {
+    // о том, что ещё можно выполнить. Деньги на сами обещания не тратим.
+    const activeCost = active.reduce((s, p) => s + Number(g.promiseCost(p) ?? 0), 0);
+    if (active.length > 0 && g.isUnlocked("printing") && g.leaflets < 20 && g.money - 150 >= activeCost && g.minutesLeft() >= 60) {
       if (await this.printOnce()) return true;
     }
     if (active.length > 0 && g.isUnlocked("campaigning") && g.leaflets >= 20 && g.minutesLeft() >= 25) {
       if (await this.distributeOnce()) return true;
     }
+    if (await this.doActivityTask()) return true;
     if (g.paperUnread() && this.paperReadDay !== g.day && g.minutesLeft() >= 60 && this.world.mapId === "office") {
       if (await this.readPaperIfUseful()) return true;
     }

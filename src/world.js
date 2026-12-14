@@ -178,6 +178,7 @@ export class World {
     const notes = this.game.enterMap("city");
     for (const n of notes) this.ui.toast(n);
     this.ui.drainUnlocksToasts();
+    this.ui.activityArrivalHint();
     this.game.spawnOverride = null;
   }
 
@@ -467,6 +468,7 @@ export class World {
     const notes = this.game.enterMap(loc);
     for (const n of notes) this.ui.toast(n);
     this.ui.drainUnlocksToasts();
+    this.ui.activityArrivalHint();
   }
 
   rebuildInterior() {

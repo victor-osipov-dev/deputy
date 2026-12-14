@@ -3,7 +3,7 @@
 // повестка, обещания, агитация, события, выборы, сейвы (localStorage).
 
 const DAY_START_MIN = 8 * 60;
-const DAY_END_MIN = 20 * 60;
+const DAY_END_MIN = 18 * 60;
 const MAX_DAY = 7;
 const START_MONEY = 3500;
 const SAVE_KEY = "deputy_save_v1";
@@ -1029,7 +1029,8 @@ export class GameState {
     if (supportDelta <= -1) {
       bad.push({ icon: "📉", title: `Поддержка упала на ${supportDelta}%`, detail: "Провалы и бездействие запоминаются." });
     }
-    if (this.minutesLeft() >= 120) {
+    const anyDeed = this.activitiesForDay().some((a) => this.activityAvailable(a, String(a.loc)).ok);
+    if (this.minutesLeft() >= 90 && (anyDeed || this.leaflets > 0)) {
       const hours = Math.floor(this.minutesLeft() / 60);
       bad.push({ icon: "🕗", title: `День закончился рано: осталось ${hours} ч`, detail: "Можно было успеть ещё одно дело." });
     }
@@ -1497,6 +1498,102 @@ export class GameState {
     return msg;
   }
 
+  // ----- городские дела: заполняют день между обещаниями -----
+
+  activitiesForDay() {
+    return this.D.activities?.activities ?? [];
+  }
+
+  activityById(id) {
+    return this.activitiesForDay().find((a) => String(a.id) === String(id)) ?? null;
+  }
+
+  activityUsedToday(a) {
+    return Number(this.activityUsedDay?.[String(a?.id ?? "")] ?? -1) === this.day;
+  }
+
+  // Доступно ли дело сейчас: место, часы, деньги, время, повтор за день.
+  activityAvailable(a, loc = this.currentLocation) {
+    if (!a) return { ok: false, reason: "Дело не найдено." };
+    if (this.gameOver) return { ok: false, reason: "Игра окончена." };
+    if (this.activityUsedToday(a)) return { ok: false, reason: "Сегодня уже сделано." };
+    const from = Number(a.from ?? 0);
+    const to = Number(a.to ?? 24);
+    const hour = this.minutes / 60;
+    if (hour < from) return { ok: false, reason: `Доступно с ${from}:00.` };
+    if (hour >= to) return { ok: false, reason: `Уже поздно — до ${to}:00.` };
+    if (String(loc) !== String(a.loc)) {
+      const place = String(a.loc) === "city" ? "Улицы центра" : this.locationName(String(a.loc));
+      return { ok: false, reason: `Нужно быть: ${place}.` };
+    }
+    const cost = Number(a.money ?? 0);
+    if (this.money < cost) return { ok: false, reason: `Нужно ${cost}€, а есть ${this.money}€.` };
+    const dur = Number(a.time ?? 0);
+    if (this.minutesLeft() < dur) return { ok: false, reason: `Нужно ${dur} мин, а осталось ${this.minutesLeft()}.` };
+    return { ok: true, reason: "" };
+  }
+
+  // Список дел с готовностью — для телефона и подсказок.
+  activitiesAt(loc = this.currentLocation) {
+    return this.activitiesForDay().map((a) => ({
+      activity: a,
+      available: this.activityAvailable(a, loc).ok,
+      reason: this.activityAvailable(a, loc).reason,
+      usedToday: this.activityUsedToday(a),
+    }));
+  }
+
+  availableActivities(loc = this.currentLocation) {
+    return this.activitiesAt(loc).filter((x) => x.available).map((x) => x.activity);
+  }
+
+  addSupport(group, amount) {
+    const g = String(group);
+    if (!this.support.has(g)) return 0;
+    const before = Number(this.support.get(g) ?? 0);
+    const after = Math.max(0, Math.min(100, before + Number(amount ?? 0)));
+    this.support.set(g, after);
+    return Math.round(after - before);
+  }
+
+  doActivity(id) {
+    if (this.gameOver) return "Игра окончена.";
+    const a = this.activityById(id);
+    const av = this.activityAvailable(a);
+    if (!av.ok) return av.reason;
+    const cost = Number(a.money ?? 0);
+    const dur = Number(a.time ?? 0);
+    this.money -= cost;
+    this.activityUsedDay[String(a.id)] = this.day;
+
+    const gained = [];
+    for (const [group, amount] of Object.entries(a.support ?? {})) {
+      const d = this.addSupport(group, Number(amount));
+      if (d !== 0) gained.push(`${this.GROUP_NAMES.get(String(group)) ?? String(group)} ${d > 0 ? "+" : ""}${d}`);
+    }
+    let touched = 0;
+    const mem = Number(a.memory ?? 0);
+    const vis = Number(a.visibility ?? 0);
+    if (mem || vis) {
+      for (const p of this.activePromises()) {
+        if (mem) p.memory = Math.min(100, Number(p.memory ?? 50) + mem);
+        if (vis) p.visibility = Math.min(100, Number(p.visibility ?? 20) + vis);
+        touched += 1;
+      }
+    }
+
+    const warn = this.advanceTime(dur);
+    this.lastActivity = {
+      id: String(a.id), title: String(a.title ?? ""), day: this.day,
+      gained, memory: touched ? mem : 0,
+    };
+    let msg = `${a.icon ?? "🌆"} ${a.title} (−${dur} мин${cost ? `, −${cost}€` : ""}).`;
+    if (gained.length) msg += ` Поддержка: ${this.sj(", ", gained)}.`;
+    if (mem && touched) msg += ` Память об обещаниях +${mem}.`;
+    if (warn !== "") msg += "\n\n" + warn;
+    return msg;
+  }
+
   studyNotes() {
     if (this.gameOver) return "Игра окончена.";
     const warn = this.advanceTime(10);
@@ -1643,7 +1740,7 @@ export class GameState {
     }
     points += avgSup / 20.0;
     if (this.flags.kol_support) points += 1.0;
-    const win = points >= 11.0 && broken <= 2;
+    const win = points >= 11.0 && broken <= 2 && completed >= 1;
     const supportCopy = new Map(this.support);
     const promisesCopy = this.promises.map((p) => ({ ...p }));
     this.election = {
@@ -1712,6 +1809,7 @@ export class GameState {
       uid: this.uid, game_over: this.gameOver, election: { ...this.election, support: this.election?.support ? [...this.election.support.entries()] : [] },
       talked: this.talkedTo, printed: this.printedTotal, gave: this.distributedTotal,
       hand_used: this.handUsedDay, box_used: this.boxUsedDay,
+      activity_used: this.activityUsedDay,
       tut: this.tut, mechs: this.unlocked,
       info_state: this.infoState, info_source: this.infoSource, info_day: this.infoDay,
       strategy: this.strategy, strategy_news: this.strategyNews, plan_intro: this.planIntroSeen,
@@ -1737,7 +1835,7 @@ export class GameState {
       return "Сохранение битое.";
     }
     this.day = data.day ?? 1;
-    this.minutes = data.minutes ?? DAY_START_MIN;
+    this.minutes = Math.min(Number(data.minutes ?? DAY_START_MIN), DAY_END_MIN - 1);
     this.money = data.money ?? START_MONEY;
     this.leaflets = data.leaflets ?? 0;
     this.currentLocation = String(data.current_location ?? "office");
@@ -1747,6 +1845,8 @@ export class GameState {
     this.dedupeCompletedPromises();
     this.handUsedDay = data.hand_used ?? {};
     this.boxUsedDay = data.box_used ?? {};
+    this.activityUsedDay = data.activity_used ?? {};
+    this.lastActivity = null;
     this.agenda = new Map(data.agenda ?? []);
     this.support = new Map(data.support ?? []);
     this.rel = new Map(data.rel ?? []);
@@ -1817,6 +1917,8 @@ export class GameState {
     this.distributedTotal = 0;
     this.handUsedDay = {};
     this.boxUsedDay = {};
+    this.activityUsedDay = {};
+    this.lastActivity = null;
     this.tut = { step: 0, done: false, skipped: false, journal: false };
     this.unlocked = { talking: false, promises: false, notebook: false, printing: false, campaigning: false, agenda_view: false, budget: false, politicians: false, newspaper: false };
     this.infoState = {};
