@@ -471,6 +471,7 @@ export class World {
     for (const n of notes) this.ui.toast(n);
     this.ui.drainUnlocksToasts();
     this.ui.activityArrivalHint();
+    this.ui.paperArrivalHint();
   }
 
   rebuildInterior() {
@@ -1068,7 +1069,7 @@ export class World {
     this.ui.sfx?.play("ui");
     switch (a.kind) {
       case "npc": {
-        if (this.game.unlockMechanic("talking")) this.ui.toast(this.game.mechToast("talking"));
+        this.game.unlockMechanic("talking");
         if (this.game.seenHint("talk")) this.ui.toast("Выбирай реплики — слова имеют цену и последствия.");
         this.ui.openDialog(String(a.npc));
         break;

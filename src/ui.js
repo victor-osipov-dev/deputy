@@ -788,6 +788,14 @@ export class UI {
     this.toast(`🌆 Есть дело: ${acts[0].title}. Открой 📱 → Дела.`);
   }
 
+  // Подсказка про свежую газету в офисе: один раз за день.
+  paperArrivalHint() {
+    const g = this.game;
+    if (g.currentLocation !== "office" || !g.paperUnread()) return;
+    if (!g.seenHint(`paper:${g.day}`)) return;
+    this.toast("📰 На столе свежая газета — загляни перед сном.");
+  }
+
   planSection(num, title, right = "") {
     const row = this.el("div", "ph-plan-sec");
     row.appendChild(this.el("span", "ph-plan-num", String(num)));
@@ -1882,6 +1890,8 @@ export class UI {
     this.chip(chips, `📚 узнано: ${learned.length}`, learned.length ? "ok" : "");
     this.chip(chips, `📝 обещаний: ${made.length}`, made.length ? "gold" : "");
     this.chip(chips, `📅 событий: ${tom.length}`, tom.length ? "warn" : "");
+    const fc = this.game.campaignForecast();
+    this.chip(chips, `🗳 кампания ${fc.progress}%`, fc.tone === "good" ? "ok" : fc.tone === "bad" ? "bad" : "warn", fc.title);
     b.appendChild(chips);
 
     const fb = this.game.lastDayFeedback;
@@ -2332,7 +2342,9 @@ export class UI {
       this.button(foot, "▶ Начать неделю", () => {
         m.dim.style.display = "none";
         this.sfx.play("day");
-        this.toast("WASD — идти, E — говорить. Найди свой офис.");
+        this.toast(window.matchMedia("(pointer: coarse)").matches
+          ? "Тяни левый круг — идти. Подходи к людям и нажимай кнопку."
+          : "WASD — идти, E — говорить. Найди свой офис.");
       }, "btn start-primary");
       if (this.game.hasSave()) {
         this.button(foot, "📂 Загрузить сохранение", () => {

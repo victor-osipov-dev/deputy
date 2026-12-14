@@ -1376,7 +1376,8 @@ export class GameState {
       const t = String(p.topic ?? "");
       if (this.agenda.has(t)) this.agenda.set(t, Math.max(5, (this.agenda.get(t) ?? 0) - 12)); // проблема решена — приоритет падает
       const warn = this.advanceTime(p.ftime ?? 0);
-      let msg = `✅ Выполнено: «${p.title}» (−${cost}€, −${p.ftime} мин). Поддержка ${this.sj(", ", p.audience ?? [])} выросла!`;
+      const groups = (p.audience ?? []).map((g) => this.GROUP_NAMES.get(String(g)) ?? String(g));
+      let msg = `✅ Выполнено: «${p.title}» (−${cost}€, −${p.ftime} мин). Поддержка ${this.sj(", ", groups)} выросла!`;
       if (warn !== "") msg += "\n\n" + warn;
       return msg;
     }

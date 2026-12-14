@@ -183,15 +183,6 @@ async function main() {
     setTimeout(() => bot.start(), 250);
   }
 
-  // Подсказка при входе (world_base._intro_hints).
-  if (!devLaunch && game.seenHint("move")) {
-    if (window.matchMedia("(pointer: coarse)").matches) {
-      ui.toast("Тяни левый круг — идти. Подходи к людям.");
-    } else {
-      ui.toast("WASD — идти, E — говорить. Найди свой офис.");
-    }
-  }
-
   engine.runRenderLoop(() => {
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
