@@ -3,7 +3,7 @@
 // повестка, обещания, агитация, события, выборы, сейвы (localStorage).
 
 const DAY_START_MIN = 8 * 60;
-const DAY_END_MIN = 18 * 60;
+const DAY_END_MIN = 14 * 60;
 const MAX_DAY = 7;
 const START_MONEY = 3500;
 const SAVE_KEY = "deputy_save_v1";
@@ -595,6 +595,10 @@ export class GameState {
     if (step.promise) {
       return this.promises.some((p) => String(p.template ?? "") === String(step.promise) && String(p.status ?? "") === "completed");
     }
+    if (step.activity) {
+      const day = Array.isArray(step.day) ? Number(step.day[0] ?? this.day) : this.day;
+      return Number(this.activityUsedDay?.[String(step.activity)] ?? -1) === day;
+    }
     if (step.info) return this.infoCollected.includes(String(step.info));
     if (step.flag) return !!this.flags[String(step.flag)];
     if (step.printed) return this.printedTotal >= Number(step.printed);
@@ -627,14 +631,18 @@ export class GameState {
 
   strategyNextStep(plan = this.selectedStrategy()) {
     const steps = this.strategySteps(plan);
-    for (const step of steps) {
-      if (step.done) continue;
-      // Активное, но заблокированное обещание не должно перекрывать
-      // следующий шаг (например, поддержку Кольцова).
-      if (step.active && step.blocked) continue;
-      return step;
-    }
-    return steps.find((step) => !step.done) ?? null;
+    const usable = (step) => !step.done && !step.late && !(step.active && step.blocked);
+    const inWindow = (step) => {
+      if (!Array.isArray(step.day)) return true;
+      const a = Number(step.day[0] ?? 1);
+      const b = Number(step.day[1] ?? a);
+      return this.day >= a && this.day <= b;
+    };
+    // Сначала шаг, чьё окно идёт сегодня: иначе будущий шаг перекрывал бы
+    // сегодняшние события плана (круглый стол, дебаты, финальный обход).
+    const today = steps.find((step) => usable(step) && inWindow(step));
+    if (today) return today;
+    return steps.find(usable) ?? null;
   }
 
   npcMarker(nid) {
@@ -658,6 +666,14 @@ export class GameState {
   strategyStepTarget(step) {
     if (!step) return null;
     if (step.npc) return this.npcMarker(String(step.npc));
+    if (step.activity) {
+      const a = this.activityById(String(step.activity));
+      if (!a) return null;
+      const loc = String(a.loc ?? "city");
+      const label = `${a.icon ?? "📌"} ${a.title ?? ""}`.trim();
+      if (loc === "city" || loc === "district") return { map: "city", x: 1328, y: 1330, label };
+      return { map: loc, x: 550, y: 320, label };
+    }
     if (step.printed) {
       const conf = (this.D.interiors_layout?.office) ?? this.D.interiors?.office ?? {};
       const p = (conf.props ?? []).find((x) => String(x.kind) === "printer") ?? { x: 810, y: 200 };
@@ -1060,11 +1076,12 @@ export class GameState {
     if (supportDelta <= -1) {
       bad.push({ icon: "📉", title: `Поддержка упала на ${supportDelta}%`, detail: "Провалы и бездействие запоминаются." });
     }
-    const anyDeed = this.activitiesForDay().some((a) => this.activityAvailable(a, String(a.loc)).ok);
-    const planDone = plan.id && this.strategySteps(plan).every((s) => s.done);
-    if (!planDone && this.minutesLeft() >= 90 && (anyDeed || this.leaflets > 0)) {
+    const nextPlanStep = plan.id ? this.strategyNextStep(plan) : null;
+    const nextPlanToday = !!nextPlanStep && (!Array.isArray(nextPlanStep.day)
+      || (this.day >= Number(nextPlanStep.day[0] ?? 1) && this.day <= Number(nextPlanStep.day[1] ?? nextPlanStep.day[0] ?? 1)));
+    if (nextPlanToday && this.minutesLeft() >= 60) {
       const hours = Math.floor(this.minutesLeft() / 60);
-      bad.push({ icon: "🕗", title: `День закончился рано: осталось ${hours} ч`, detail: "Можно было успеть ещё одно дело." });
+      bad.push({ icon: "🕗", title: `День закончился рано: осталось ${hours} ч`, detail: "На сегодня в плане ещё есть дело — можно было успеть." });
     }
     for (const [tid, v] of [...this.agenda.entries()].filter(([, val]) => Number(val) >= 70).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 2)) {
       bad.push({

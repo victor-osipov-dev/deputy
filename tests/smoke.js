@@ -189,6 +189,27 @@ check("подсказка плана зовёт в карту", gm.strategyHudHi
 check("дорога в школу 20 мин/20€", JSON.stringify(gm.travelCost("office", "school")) === "[20,20]");
 check("дорога на улицы из офиса 10/10", JSON.stringify(gm.travelCost("office", "city")) === "[10,10]");
 
+// --- поздние шаги плана и шестичасовой день ---
+const glate = new GameState(D);
+glate.resetRun();
+glate.enterMap("office");
+glate.gainInfo("assistant_brief", "assistant");
+glate.selectStrategy("quick");
+glate.day = 4;
+glate.minutes = 8 * 60;
+glate.currentLocation = "city_hall";
+glate.doActivity("a_roundtable");
+check("шаг плана «Круглый стол» засчитан", glate.strategySteps(glate.selectedStrategy()).find((s) => s.id === "roundtable")?.done === true);
+glate.day = 5;
+glate.minutes = 8 * 60;
+const gstep5 = glate.strategyNextStep(glate.selectedStrategy());
+check("в день 5 план не уходит в пропущенный день 4", !!gstep5 && (Number(gstep5.day?.[0] ?? 1) <= 5 && Number(gstep5.day?.[1] ?? 9) >= 5));
+const gend = new GameState(D);
+gend.resetRun();
+gend.minutes = 14 * 60 - 1;
+gend.advanceTime(1);
+check("рабочий день заканчивается в 14:00", gend.day === 2 && gend.timeStr() === "08:00");
+
 // --- выборы: дешёвый спидран проигрывает ---
 const gw = new GameState(D);
 gw.resetRun();

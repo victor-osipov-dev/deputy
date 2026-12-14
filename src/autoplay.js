@@ -1025,9 +1025,11 @@ export class Autoplay {
     this.report.totals.sleeps += 1;
     this.action("sleep", `день ${this.game.day}, осталось ${left} мин (${reason || "нет задач"})`);
     const plan = this.game.selectedStrategy();
-    const planDone = plan.id && this.game.strategySteps(plan).every((s) => s.done);
-    if (!planDone && left > 120 && (this.game.availableActivities?.() ?? []).length > 0) {
-      this.anomaly("early_sleep", `день ${this.game.day}: лёг спать за ${left} мин до конца, хотя есть доступные дела`, { minutesLeft: left });
+    const nextStep = plan.id ? this.game.strategyNextStep(plan) : null;
+    const nextToday = !!nextStep && (!Array.isArray(nextStep.day)
+      || (this.game.day >= Number(nextStep.day[0] ?? 1) && this.game.day <= Number(nextStep.day[1] ?? nextStep.day[0] ?? 1)));
+    if (nextToday && left > 60) {
+      this.anomaly("early_sleep", `день ${this.game.day}: лёг спать за ${left} мин до конца, хотя на сегодня ещё есть шаг плана`, { minutesLeft: left });
     }
     const btn = [...m.box.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Лечь спать"));
     if (btn) btn.click();
@@ -1285,6 +1287,21 @@ export class Autoplay {
       return fail("флаг не получен");
     }
 
+    if (step.activity) {
+      const a = g.activityById(String(step.activity));
+      if (!a || !a.id) return fail("нет дела для шага плана");
+      if (g.activityUsedToday(a)) return false;
+      const loc = String(a.loc === "district" ? "city" : a.loc);
+      if (g.currentLocation !== loc && !(await this.ensureMap(loc))) return fail(`не доехал до ${loc}`);
+      const msg = g.doActivity(String(a.id));
+      if (/Нужно быть|Уже поздно|Доступно с|Доступно в день|уже сделано|Не хватает|окончена/i.test(msg)) return fail(msg);
+      this.report.totals.activities += 1;
+      this.action("activity", `${a.icon ?? "🌆"} ${a.title}`, { message: msg, plan: true });
+      this.ui.drainUnlocksToasts?.();
+      this.world._afterAction?.("");
+      return true;
+    }
+
     if (step.printed) {
       if (g.printedTotal >= Number(step.printed)) return false;
       if (await this.printOnce()) return true;
@@ -1307,7 +1324,7 @@ export class Autoplay {
   scanOtherSteps(plan, skipId = "") {
     const steps = this.game.strategySteps(plan);
     for (const step of steps) {
-      if (step.done || step.id === skipId) continue;
+      if (step.done || step.late || step.id === skipId) continue;
       if (!this.stepStarted(step)) continue;
       if (step.npc && !this.game.npcWhere(String(step.npc)).loc) continue;
       if (step.promise) {

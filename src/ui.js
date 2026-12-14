@@ -1031,6 +1031,14 @@ export class UI {
         this.chip(meta, `📨 ${next.distributed} листовок`);
         this.chip(meta, `📄 у тебя ${g.leaflets}`, g.leaflets < 10 ? "warn" : "");
       }
+      if (next.activity) {
+        const a = g.activityById(String(next.activity));
+        if (a) {
+          this.chip(meta, `⏱ ${a.time} мин`);
+          this.chip(meta, `📍 ${String(a.loc) === "city" ? "Улицы центра" : g.locationName(String(a.loc))}`);
+          if (g.activityUsedToday(a)) this.chip(meta, "✅ сделано", "ok");
+        }
+      }
       if (next.info) this.chip(meta, "📓 подтвердить факт");
       if (next.flag) this.chip(meta, "🤝 нужна поддержка");
       if (meta.children.length) card.appendChild(meta);

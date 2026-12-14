@@ -63,7 +63,7 @@ class Bot {
   travel(loc) {
     if (this.g.gameOver || this.g.currentLocation === loc) return true;
     this.g.travelTo(loc);
-    return !this.g.gameOver;
+    return !this.g.gameOver && this.g.currentLocation === loc;
   }
 
   ensureNpc(npcId) {
@@ -152,6 +152,17 @@ class Bot {
       if (!this.talkForFlag(String(step.npc), String(step.flag))) return this.stepResult("retry", "npc");
       return this.stepResult("ok");
     }
+    if (step.activity) {
+      const a = g.activityById(String(step.activity));
+      if (!a || !a.id) return this.stepResult("fail", `нет дела ${step.activity}`);
+      if (g.activityUsedToday(a)) return this.stepResult("ok");
+      if (g.currentLocation !== String(a.loc) && !this.travel(String(a.loc))) return this.stepResult("sleep");
+      const msg = g.doActivity(String(a.id));
+      this.note(`activity: ${a.title}`);
+      if (g.activityUsedToday(a)) return this.stepResult("ok");
+      if (msg.includes("времени") || msg.includes("Уже поздно")) return this.stepResult("sleep");
+      return this.stepResult("fail", msg);
+    }
     if (step.printed) {
       if (!this.travel("office")) return this.stepResult("sleep");
       if (!g.isUnlocked("printing")) return this.stepResult("fail", "принтер закрыт");
@@ -204,6 +215,12 @@ class Bot {
       if (!step) {
         if (this.g.day >= 7) this.g.endDay();
         else this.sleep();
+        continue;
+      }
+      const stepStart = Array.isArray(step.day) ? Number(step.day[0] ?? 1) : 1;
+      if (this.g.day < stepStart) {
+        if (this.g.day >= 7) { this.g.endDay(); break; }
+        this.sleep();
         continue;
       }
       const res = this.execute(step);
