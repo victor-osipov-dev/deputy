@@ -100,6 +100,15 @@ const pt = gs.pickupPaper();
 check("подбор газеты", pt.includes("Очереди") || pt.length > 20);
 gs.day = 1;
 
+// --- газета помнит вчерашние дела ---
+const gnp = new GameState(D);
+gnp.resetRun();
+gnp.day = 3;
+gnp.promises = [{ title: "Освещение", status: "completed", completed_day: 2 }];
+const np = gnp.todayPaper();
+check("газета помнит вчерашнее", String(np.body ?? "").includes("Вчера депутат закрыл"));
+check("газета называет обещание", String(np.body ?? "").includes("Освещение"));
+
 // --- листовки с районным бонусом ---
 gs.currentLocation = "office";
 gs.minutes = 8 * 60;

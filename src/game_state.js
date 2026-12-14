@@ -1648,7 +1648,22 @@ export class GameState {
 
   todayPaper() {
     for (const p of this.D.newspaper?.papers ?? []) {
-      if ((p.day ?? 0) === this.day) return p;
+      if ((p.day ?? 0) === this.day) {
+        // Город помнит вчерашние дела: газета дописывает их к утренней заметке.
+        const paper = { ...p };
+        const done = this.promises.filter((x) => String(x.status) === "completed");
+        const broken = this.promises.filter((x) => String(x.status) === "broken");
+        if (this.day >= 2) {
+          const y = done.filter((x) => Number(x.completed_day) === this.day - 1).map((x) => `«${x.title}»`);
+          if (y.length) paper.body = `${paper.body ?? ""} Вчера депутат закрыл: ${y.join(", ")}.`;
+          const b = broken.filter((x) => Number(x.broken_day) === this.day - 1).map((x) => `«${x.title}»`);
+          if (b.length) paper.body = `${paper.body ?? ""} Не сдержал слово: ${b.join(", ")}.`;
+        }
+        if (this.day === 7 && (done.length || broken.length)) {
+          paper.body = `${paper.body ?? ""} Итог недели: выполнено ${done.length}, провалено ${broken.length}.`;
+        }
+        return paper;
+      }
     }
     return {};
   }
