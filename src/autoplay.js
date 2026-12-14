@@ -1024,7 +1024,9 @@ export class Autoplay {
     this.dayRecords.set(this.game.day, rec);
     this.report.totals.sleeps += 1;
     this.action("sleep", `день ${this.game.day}, осталось ${left} мин (${reason || "нет задач"})`);
-    if (left > 120 && (this.game.availableActivities?.() ?? []).length > 0) {
+    const plan = this.game.selectedStrategy();
+    const planDone = plan.id && this.game.strategySteps(plan).every((s) => s.done);
+    if (!planDone && left > 120 && (this.game.availableActivities?.() ?? []).length > 0) {
       this.anomaly("early_sleep", `день ${this.game.day}: лёг спать за ${left} мин до конца, хотя есть доступные дела`, { minutesLeft: left });
     }
     const btn = [...m.box.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes("Лечь спать"));
@@ -1396,6 +1398,7 @@ export class Autoplay {
     };
     const list = g.activitiesForDay()
       .filter((a) => !g.activityUsedToday(a))
+      .filter((a) => g.activityAvailable(a, String(a.loc)).ok)
       .filter((a) => g.money >= Number(a.money ?? 0))
       .filter((a) => Number(a.money ?? 0) === 0 || (!busy && g.money >= Number(a.money) + 800))
       .filter((a) => hour >= Number(a.from ?? 0) && hour < Number(a.to ?? 24))

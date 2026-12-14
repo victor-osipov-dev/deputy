@@ -311,6 +311,14 @@ check("дилемма не повторяется", (gdil.applyDayEvents(3), gdi
 check("дилемма возвращает результат", dmsg.includes("Родители"));
 check("у каждой дилеммы есть вариант без денег", (D.dilemmas.dilemmas ?? []).every((d) => (d.options ?? []).some((o) => Number(o.money ?? 0) >= 0)));
 
+// --- поздняя неделя: бесплатный выход из дилеммы и события по дням ---
+const gd6 = new GameState(D);
+gd6.resetRun();
+gd6.day = 6;
+gd6.applyDayEvents(6);
+const free6 = gd6.pendingDilemma?.options?.find((o) => o.id === "support");
+check("день 6: есть вариант без обещания и без денег", !!free6 && !free6.creates_promise && Number(free6.money ?? 0) === 0);
+
 // --- городские дела ---
 const ga = new GameState(D);
 ga.resetRun();
@@ -346,6 +354,21 @@ ga.minutes = 9 * 60;
 check("на новый день дело снова доступно", ga.activityAvailable(officeAct).ok);
 check("все дела имеют место, время и эффект", (D.activities.activities ?? []).every((a) => a.id && a.loc && Number(a.time) > 0 && Object.keys(a.support ?? {}).length > 0));
 check("все группы дел существуют", (D.activities.activities ?? []).every((a) => Object.keys(a.support ?? {}).every((g) => ga.support.has(g))));
+
+// --- события поздней недели привязаны к дню ---
+const gday = new GameState(D);
+gday.resetRun();
+gday.minutes = 10 * 60;
+gday.day = 4;
+check("дебаты закрыты до дня 5", !gday.activityAvailable(gday.activityById("a_debate"), "news").ok);
+check("круглый стол доступен в день 4", gday.activityAvailable(gday.activityById("a_roundtable"), "city_hall").ok);
+gday.day = 5;
+check("дебаты доступны в день 5", gday.activityAvailable(gday.activityById("a_debate"), "news").ok);
+gday.day = 6;
+check("дебаты закрыты после дня 5", !gday.activityAvailable(gday.activityById("a_debate"), "news").ok);
+check("встреча у пустыря доступна в день 6", gday.activityAvailable(gday.activityById("a_park_meeting"), "city").ok);
+gday.day = 7;
+check("финальный обход доступен в день 7", gday.activityAvailable(gday.activityById("a_final_walk"), "city").ok);
 
 for (const line of results) console.log(line);
 const bad = results.filter((l) => l.startsWith("FAIL")).length;

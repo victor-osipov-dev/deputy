@@ -1061,7 +1061,8 @@ export class GameState {
       bad.push({ icon: "📉", title: `Поддержка упала на ${supportDelta}%`, detail: "Провалы и бездействие запоминаются." });
     }
     const anyDeed = this.activitiesForDay().some((a) => this.activityAvailable(a, String(a.loc)).ok);
-    if (this.minutesLeft() >= 90 && (anyDeed || this.leaflets > 0)) {
+    const planDone = plan.id && this.strategySteps(plan).every((s) => s.done);
+    if (!planDone && this.minutesLeft() >= 90 && (anyDeed || this.leaflets > 0)) {
       const hours = Math.floor(this.minutesLeft() / 60);
       bad.push({ icon: "🕗", title: `День закончился рано: осталось ${hours} ч`, detail: "Можно было успеть ещё одно дело." });
     }
@@ -1176,7 +1177,10 @@ export class GameState {
       const msg = this.makePromiseSilent(String(opt.creates_promise));
       if (this.promises.length > before) {
         const p = this.promises[this.promises.length - 1];
-        changes.push(`📝 «${p.title}» до дня ${p.deadline}`);
+        changes.push(`📝 «${p.title}» до дня ${p.deadline} · ${p.cost ?? 0}€`);
+        if (Number(p.cost ?? 0) > this.money) {
+          changes.push(`⚠ Не хватит ${Number(p.cost ?? 0) - this.money}€ — обещание может сорваться`);
+        }
       } else if (msg) {
         changes.push(`📝 ${msg}`);
       }
@@ -1549,6 +1553,11 @@ export class GameState {
     if (!a) return { ok: false, reason: "Дело не найдено." };
     if (this.gameOver) return { ok: false, reason: "Игра окончена." };
     if (this.activityUsedToday(a)) return { ok: false, reason: "Сегодня уже сделано." };
+    const dmin = Number(a.day_min ?? 1);
+    const dmax = Number(a.day_max ?? 7);
+    if (this.day < dmin || this.day > dmax) {
+      return { ok: false, reason: dmin === dmax ? `Доступно в день ${dmin}.` : `Доступно в дни ${dmin}–${dmax}.` };
+    }
     const from = Number(a.from ?? 0);
     const to = Number(a.to ?? 24);
     const hour = this.minutes / 60;

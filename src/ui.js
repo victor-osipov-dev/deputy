@@ -730,6 +730,7 @@ export class UI {
       h.appendChild(this.el("b", "", String(a.title ?? "Дело")));
       if (row.available) this.chip(h, "доступно", "ok");
       else if (row.usedToday) this.chip(h, "сделано", "ok");
+      else if (a.day_min || a.day_max) this.chip(h, `день ${a.day_min ?? 1}${Number(a.day_max ?? 7) !== Number(a.day_min ?? 1) ? `–${a.day_max}` : ""}`, "warn");
       else this.chip(h, `${a.from}:00–${a.to}:00`, "warn");
       card.appendChild(h);
       card.appendChild(this.el("div", "ph-desc", String(a.desc ?? "")));
@@ -2021,7 +2022,17 @@ export class UI {
     }
     if (opt.creates_promise) {
       const t = this.game.templateById(String(opt.creates_promise));
-      if (t.title) this.chip(row, `📝 ${t.title}`, "gold", "Появится новое обещание с дедлайном");
+      if (t.title) {
+        const cost = Number(t.cost ?? 0);
+        const after = this.game.money + money;
+        const enough = after >= cost;
+        this.chip(
+          row,
+          `📝 ${t.title} · ${cost}€ · до дня ${t.deadline ?? 7}`,
+          enough ? "gold" : "bad",
+          enough ? "Появится новое обещание с дедлайном" : `Не хватит ${cost - after}€ — обещание может сорваться`,
+        );
+      }
     }
     return row;
   }
@@ -2167,9 +2178,6 @@ export class UI {
     stat("Провалено", e.broken ?? 0, (e.broken ?? 0) > 0 ? "ph-bad" : "");
     hero.appendChild(stats);
     b.appendChild(hero);
-
-    const fb = this.game.lastDayFeedback;
-    if (fb && Number(fb.day) === Number(this.game.day)) this.renderDayFeedback(b, fb);
 
     const res = e.resolved ?? [];
     this.section(b, "✅ Решённые проблемы", `${res.length}`);
